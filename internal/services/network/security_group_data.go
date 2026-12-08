@@ -48,6 +48,7 @@ type securityGroupDataModel struct {
 	Project     types.String `tfsdk:"project"`
 	Description types.String `tfsdk:"description"`
 	ExternalID  types.String `tfsdk:"external_id"`
+	Active      types.Bool   `tfsdk:"active"`
 	Rules       types.List   `tfsdk:"rules"`
 }
 
@@ -72,6 +73,7 @@ func (d *securityGroupData) Schema(_ context.Context, _ datasource.SchemaRequest
 			},
 			"description": schema.StringAttribute{Computed: true, Description: "Description, or empty."},
 			"external_id": schema.StringAttribute{Computed: true, Description: "Security group ID in the cloud (the external ID)."},
+			"active":      schema.BoolAttribute{Computed: true, Description: "Whether the security group is enabled."},
 			"rules": schema.ListNestedAttribute{
 				Computed:    true,
 				Description: "Every rule of the group, including the default egress rules, sorted by what they allow.",
@@ -194,6 +196,7 @@ func (d *securityGroupData) Read(ctx context.Context, req datasource.ReadRequest
 	m.ID = types.StringValue(strconv.FormatInt(g.ID, 10))
 	m.Name = types.StringValue(g.Name)
 	m.Description = types.StringValue(g.Description)
+	m.Active = types.BoolValue(g.Active)
 	m.ExternalID = types.StringValue(g.ExternalID)
 	m.Project = types.StringValue("")
 	if len(g.Locations) > 0 {

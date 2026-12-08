@@ -2,6 +2,12 @@
 
 All notable changes to this provider. Format: [Keep a Changelog](https://keepachangelog.com), versions: SemVer.
 
+## 0.12.1 (2026-12-08)
+
+- **Fixed: security groups are created enabled.** MTN Cloud 9.0.1 recorded a group created without the `active` flag as inactive. `mtncloud_security_group` now sends `active`, and if MTN Cloud still answers otherwise it enables the group with a second call; a group MTN Cloud keeps disabled is an error. The group is kept in state (not left behind) and is replaced by the next apply; if that keeps happening, contact MTN Cloud support rather than applying again. `zoneId` and the project are sent as before.
+- **Docs: manage security groups in the console.** The `mtncloud_security_group` and `mtncloud_security_group_rule` pages now recommend the **Security Groups** item in the console's service catalog for creating groups and managing their rules, in place of the old "don't rely on this resource" warning.
+- **Added: `active` on `mtncloud_security_group`** (default `true`) and on the `mtncloud_security_group` data source. Groups saved disabled by earlier releases show `active: false -> true` in the next plan and are enabled in place, without replacement. With `active` left out, a group disabled in the console is enabled again by the next apply: set `active = false` to keep it disabled. An update also corrects a group whose state changed in the console after the plan.
+
 ## 0.12.0 (2026-12-08)
 
 - **Added: network peering: `mtncloud_network_peering` (resource and data source) and `mtncloud_network_peerings`.** Peer MTN Routers, in one project or several, in a full mesh or through a hub router. Every change is an order of the **MTN Network Peering** catalog item: routers are added and removed in place (added first), a group changed or deleted in the console is put back on the next apply, and an existing group can be imported by name. Routers and the hub are given by ID or by name, mixed: names are checked at plan time (a name shared by two routers asks for the ID) and kept in state as written. The `mtncloud_network_peering` data source finds one group by its name, or by a router or network in it (ID or name); `mtncloud_network_peerings` lists your groups, optionally only those with a given router or network. Both show each group's routers and networks, with names and address ranges. A hub-and-spoke group whose hub router has left it outside Terraform is replaced (MTN Cloud only deletes such a group), and destroying it works.

@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 )
 
@@ -29,6 +30,14 @@ type sgStore struct {
 	lostReplies int
 	// refusePort refuses a new rule for this port range with a 400, as the API does a bad rule.
 	refusePort string
+	// stuckInactive keeps every group inactive, whatever a create or update asks.
+	stuckInactive bool
+	// createInactive records new groups as inactive whatever the create asks; an update still applies.
+	createInactive bool
+	// disableOnPut disables the group as the next update lands, as a console change made after the plan.
+	disableOnPut bool
+	// bodies are the securityGroup objects sent by POST and PUT, in order.
+	bodies []map[string]any
 }
 
 func newSGStore() *sgStore {
@@ -41,6 +50,15 @@ func (s *sgStore) id() int64 { s.nextID++; return s.nextID }
 func (s *sgStore) byName(name string) int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for id, g := range s.groups {
+		if g["name"] == name {
+			return id
+		}
+	}
+	return 0
+}
+
+func (s *sgStore) byNameLocked(name string) int64 {
 	for id, g := range s.groups {
 		if g["name"] == name {
 			return id
@@ -105,6 +123,9 @@ func (s *sgStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"locations": []any{map[string]any{"id": id + 100, "externalId": uuid, "status": "available",
 				"zonePool": map[string]any{"id": pool, "name": s.projects[pool]}}},
 			"rules": []any{}}
+		// MTN Cloud 9.0.1 (2026-12-03): a group created without "active" is recorded as inactive.
+		g["active"] = in["active"] == true && !s.stuckInactive && !s.createInactive
+		s.bodies = append(s.bodies, in)
 		s.groups[id] = g
 		if s.lostReplies > 0 {
 			s.lostReplies--
@@ -124,7 +145,15 @@ func (s *sgStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(http.StatusOK, map[string]any{"securityGroup": g})
 	case r.Method == http.MethodPut && len(parts) == 1:
 		in := body["securityGroup"].(map[string]any)
-		g["name"], g["description"] = in["name"], in["description"]
+		s.bodies = append(s.bodies, in)
+		for _, k := range []string{"name", "description", "active"} { // only what is sent changes
+			if v, sent := in[k]; sent && (k != "active" || !s.stuckInactive) {
+				g[k] = v
+			}
+		}
+		if s.disableOnPut {
+			s.disableOnPut, g["active"] = false, false
+		}
 		reply(http.StatusOK, map[string]any{"success": true})
 	case r.Method == http.MethodDelete && len(parts) == 1:
 		delete(s.groups, gid)
@@ -470,6 +499,137 @@ func TestSecurityGroup_DisappearsDriftPartial(t *testing.T) {
 				Config: changed, ConfigPlanChecks: expect("mtncloud_security_group.web", plancheck.ResourceActionUpdate),
 				ConfigStateChecks: []statecheck.StateCheck{allRules(2)}},
 			{Config: changed, ConfigPlanChecks: empty},
+		},
+	})
+}
+
+// Security groups are created enabled: MTN Cloud 9.0.1 recorded a group created without "active" as
+// inactive (2026-12-03). A group left inactive by an earlier release is enabled in place by the next
+// apply, never replaced; active = false disables one; and a group MTN Cloud keeps inactive is an error
+// with the group still in state (tainted, so the next apply replaces it, leaving none behind).
+func TestSecurityGroup_Active(t *testing.T) {
+	f := newFakeAPI(t)
+	store := newSGStore()
+	f.sg = store
+	cfg := func(extra string) string {
+		return f.providerConfig() + `
+resource "mtncloud_security_group" "web" {
+  name    = "web"
+  project = "web-prod"
+  ` + extra + `
+}
+`
+	}
+	res := "mtncloud_security_group.web"
+	web := func() map[string]any {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		return store.groups[store.byNameLocked("web")]
+	}
+	isActive := func(want bool) func(*terraform.State) error {
+		return func(*terraform.State) error {
+			if got := web()["active"]; got != want {
+				return fmt.Errorf("group active = %v in MTN Cloud, want %t", got, want)
+			}
+			return nil
+		}
+	}
+	replaced := func() func(*terraform.State) error {
+		id := int64(0)
+		return func(s *terraform.State) error {
+			now := s.RootModule().Resources[res].Primary.ID
+			if id == 0 {
+				id, _ = strconv.ParseInt(now, 10, 64)
+			} else if now != strconv.FormatInt(id, 10) {
+				return fmt.Errorf("group replaced: %d -> %s", id, now)
+			}
+			return nil
+		}
+	}()
+	inPlace := resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(res, plancheck.ResourceActionUpdate)}}
+	empty := resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories(),
+		Steps: []resource.TestStep{
+			{Config: cfg(""), Check: resource.ComposeAggregateTestCheckFunc(isActive(true), replaced, func(*terraform.State) error {
+				store.mu.Lock()
+				defer store.mu.Unlock()
+				if len(store.bodies) != 1 || store.bodies[0]["active"] != true {
+					return fmt.Errorf("sent %v, want one create with active: true", store.bodies)
+				}
+				return nil
+			}), ConfigStateChecks: []statecheck.StateCheck{
+				statecheck.ExpectKnownValue(res, tfjsonpath.New("active"), knownvalue.Bool(true)),
+			}},
+			{Config: cfg(""), ConfigPlanChecks: empty},
+			// Left inactive by an earlier release: the plan shows active false -> true, applied in place.
+			{PreConfig: func() {
+				store.mu.Lock()
+				web := store.groups[store.byNameLocked("web")]
+				web["active"] = false
+				store.mu.Unlock()
+			},
+				Config: cfg(""), ConfigPlanChecks: inPlace, Check: resource.ComposeAggregateTestCheckFunc(isActive(true), replaced)},
+			{Config: cfg(""), ConfigPlanChecks: empty},
+			{Config: cfg("active = false"), ConfigPlanChecks: inPlace, Check: resource.ComposeAggregateTestCheckFunc(isActive(false), replaced)},
+			{Config: cfg("active = false"), ConfigPlanChecks: empty},
+			{Config: cfg(""), ConfigPlanChecks: inPlace, Check: resource.ComposeAggregateTestCheckFunc(isActive(true), replaced)},
+			// Disabled in the console after the plan, with only a description change planned: the update
+			// still converges to active = true instead of failing.
+			{Config: cfg(`description = "changed"`), ConfigPlanChecks: inPlace,
+				PreConfig: func() { store.mu.Lock(); store.disableOnPut = true; store.mu.Unlock() },
+				Check:     isActive(true)},
+			{Config: cfg(`description = "changed"`), ConfigPlanChecks: empty},
+			// The create's reply is lost and the group was recorded inactive: the one found is enabled.
+			{PreConfig: func() { store.mu.Lock(); store.lostReplies, store.createInactive = 1, true; store.mu.Unlock() },
+				Config: cfg(`description = "changed"`) + `
+resource "mtncloud_security_group" "lost" {
+  name    = "lost"
+  project = "web-prod"
+}
+`, Check: func(*terraform.State) error {
+					store.mu.Lock()
+					defer store.mu.Unlock()
+					store.createInactive = false
+					if g := store.groups[store.byNameLocked("lost")]; g == nil || g["active"] != true {
+						return fmt.Errorf("recovered group not active: %v", g)
+					}
+					return nil
+				}},
+			// MTN Cloud keeps a new group inactive: an error naming it, and the group kept in state.
+			{PreConfig: func() { store.mu.Lock(); store.stuckInactive = true; store.mu.Unlock() },
+				Config: cfg("") + `
+resource "mtncloud_security_group" "stuck" {
+  name    = "stuck"
+  project = "web-prod"
+}
+`, ExpectError: regexp.MustCompile(`(?s)Security group not set to active = true.*still disabled`)},
+			{PreConfig: func() { store.mu.Lock(); store.stuckInactive = false; store.mu.Unlock() },
+				Config: cfg("") + `
+resource "mtncloud_security_group" "stuck" {
+  name    = "stuck"
+  project = "web-prod"
+}
+`, ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+					// Tracked, not left behind: the failed create is tainted, so it is replaced.
+					plancheck.ExpectResourceAction("mtncloud_security_group.stuck", plancheck.ResourceActionDestroyBeforeCreate),
+				}}, Check: func(*terraform.State) error {
+					store.mu.Lock()
+					defer store.mu.Unlock()
+					n := 0
+					for _, g := range store.groups {
+						if g["name"] == "stuck" {
+							n++
+							if g["active"] != true {
+								return fmt.Errorf("replacement group is not active: %v", g["active"])
+							}
+						}
+					}
+					if n != 1 {
+						return fmt.Errorf("%d groups named stuck, want 1", n)
+					}
+					return nil
+				}},
 		},
 	})
 }

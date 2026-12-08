@@ -19,6 +19,7 @@ type SecurityGroup struct {
 	Name        string
 	Description string
 	ExternalID  string // Neutron UUID
+	Active      bool   // false when MTN Cloud says so, or doesn't say
 	Locations   []SecurityGroupLocation
 	Rules       []SecurityGroupRule
 }
@@ -97,6 +98,7 @@ type wireSecurityGroup struct {
 	Name        string  `json:"name"`
 	Description *string `json:"description"`
 	ExternalID  *string `json:"externalId"`
+	Active      *bool   `json:"active"`
 	Locations   []struct {
 		ID         int64    `json:"id"`
 		ExternalID *string  `json:"externalId"`
@@ -107,7 +109,8 @@ type wireSecurityGroup struct {
 }
 
 func (w wireSecurityGroup) group() *SecurityGroup {
-	g := &SecurityGroup{ID: w.ID, Name: w.Name, Description: deref(w.Description), ExternalID: deref(w.ExternalID)}
+	g := &SecurityGroup{ID: w.ID, Name: w.Name, Description: deref(w.Description), ExternalID: deref(w.ExternalID),
+		Active: w.Active != nil && *w.Active}
 	for _, l := range w.Locations {
 		loc := SecurityGroupLocation{ID: l.ID, ExternalID: deref(l.ExternalID), Status: l.Status}
 		if l.ZonePool != nil {
@@ -128,8 +131,10 @@ func deref(s *string) string {
 	return *s
 }
 
-// CreateSecurityGroup creates a group directly in a project. OpenStack creates it in the same call.
-func (c *Client) CreateSecurityGroup(ctx context.Context, name, description string, projectID int64) (*SecurityGroup, error) {
+// CreateSecurityGroup creates a group directly in a project, enabled or not. OpenStack creates it in the
+// same call. Without "active" in the body MTN Cloud (9.0.1, 2026-12-03) records the group as inactive, so
+// it is always sent, and a group that still comes back otherwise is set with SetSecurityGroupActive.
+func (c *Client) CreateSecurityGroup(ctx context.Context, name, description string, projectID int64, active bool) (*SecurityGroup, error) {
 	p, err := c.Placement(ctx)
 	if err != nil {
 		return nil, err
@@ -139,6 +144,7 @@ func (c *Client) CreateSecurityGroup(ctx context.Context, name, description stri
 		"description":   description,
 		"zoneId":        p.CloudID,
 		"customOptions": map[string]any{"resourcePoolId": projectID},
+		"active":        active,
 	}}
 	var resp struct {
 		SecurityGroup wireSecurityGroup `json:"securityGroup"`
@@ -146,7 +152,33 @@ func (c *Client) CreateSecurityGroup(ctx context.Context, name, description stri
 	if err := c.do(ctx, http.MethodPost, "/api/security-groups", nil, body, &resp); err != nil {
 		return nil, err
 	}
-	return resp.SecurityGroup.group(), nil
+	g := resp.SecurityGroup.group()
+	if g.Active == active {
+		return g, nil
+	}
+	return c.SetSecurityGroupActive(ctx, g, active)
+}
+
+// SetSecurityGroupActive enables or disables a group, PUT {"securityGroup": {"active": ...}} as the
+// platform's CLI sends it (security-groups update --active), and returns the group as it then is.
+// It fails when MTN Cloud still reports the other state. The group is returned even then (as last
+// known), so a caller that has just created it can keep it in its state.
+func (c *Client) SetSecurityGroupActive(ctx context.Context, g *SecurityGroup, active bool) (*SecurityGroup, error) {
+	body := map[string]any{"securityGroup": map[string]any{"active": active}}
+	if err := c.do(ctx, http.MethodPut, "/api/security-groups/"+itoa(g.ID), nil, body, nil); err != nil {
+		return g, fmt.Errorf("setting security group %d active=%t: %w", g.ID, active, err)
+	}
+	now, err := c.GetSecurityGroup(ctx, g.ID)
+	if err != nil {
+		return g, err
+	}
+	if now.Active != active {
+		state := map[bool]string{true: "enabled", false: "disabled"}
+		return now, fmt.Errorf("security group %d (%s) is still %s after asking MTN Cloud to make it %s; "+
+			"change it in the console, or contact MTN Cloud support",
+			g.ID, g.Name, state[now.Active], state[active])
+	}
+	return now, nil
 }
 
 // GetSecurityGroup reads a group and its rules. A missing group is an APIError with IsNotFound.
@@ -195,9 +227,9 @@ func (c *Client) FindSecurityGroupsNamed(ctx context.Context, name string) ([]*S
 	return out, nil
 }
 
-// UpdateSecurityGroup changes the name and description.
-func (c *Client) UpdateSecurityGroup(ctx context.Context, id int64, name, description string) error {
-	body := map[string]any{"securityGroup": map[string]any{"name": name, "description": description}}
+// UpdateSecurityGroup changes the name, the description and whether the group is enabled.
+func (c *Client) UpdateSecurityGroup(ctx context.Context, id int64, name, description string, active bool) error {
+	body := map[string]any{"securityGroup": map[string]any{"name": name, "description": description, "active": active}}
 	return c.do(ctx, http.MethodPut, "/api/security-groups/"+itoa(id), nil, body, nil)
 }
 

@@ -35,6 +35,7 @@ output "web_ingress_rules" {
 
 ### Read-Only
 
+- `active` (Boolean) Whether the security group is enabled.
 - `description` (String) Description, or empty.
 - `external_id` (String) Security group ID in the cloud (the external ID).
 - `rules` (Attributes List) Every rule of the group, including the default egress rules, sorted by what they allow. (see [below for nested schema](#nestedatt--rules))
