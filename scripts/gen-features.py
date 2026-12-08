@@ -76,7 +76,7 @@ RESOURCES = [
     ("Networking",
      "MTN Networks and MTN Routers, security groups (instance firewalls) and their rules, IP pools "
      "(static IP ranges for a network) and DNS domains (instance hostnames and domain join).",
-     ["network", "router", "security_group", "security_group_rule", "ipv4_ip_pool", "network_domain"]),
+     ["network", "router", "security_group", "security_group_rule", "network_peering", "ipv4_ip_pool", "network_domain"]),
     ("Load balancers",
      "Load balancers on an MTN Network, and their listeners, pools, members and health monitors, each its own resource.",
      ["load_balancer", "load_balancer_listener", "load_balancer_pool", "load_balancer_member", "load_balancer_health_monitor",
@@ -108,7 +108,7 @@ DATA_SOURCES = [
       "permission_set", "contact", "credential", "group", "groups", "environment", "environments"]),
     ("Networking",
      ["network", "networks", "network_group", "network_subnet", "network_subnets", "domain", "domains",
-      "routers", "router", "floating_ips", "ssl_certificate", "ssl_certificates"]),
+      "routers", "router", "network_peering", "network_peerings", "floating_ips", "ssl_certificate", "ssl_certificates"]),
     ("Load balancers",
      ["load_balancers", "load_balancer", "load_balancer_listeners", "load_balancer_listener",
       "load_balancer_pools", "load_balancer_pool", "load_balancer_members", "load_balancer_member",
