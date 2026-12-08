@@ -9,10 +9,14 @@ description: |-
 
 One rule of a security group, for rules managed apart from the group (for example from another module). Leave `rules` unset on that `mtncloud_security_group`: using both on one group makes them undo each other. Every change replaces the rule: the cloud can't change a firewall rule, only add and delete one. The console's edit changes its own record but not the rule the cloud enforces (live check, 2026-10-31), so the provider never uses it. Add `lifecycle { create_before_destroy = true }` to add the new rule before the old one goes, so traffic is never cut.
 
-!> **Don't rely on this resource yet.** Creating security groups on MTN Cloud is currently broken on
-the platform side. Terraform creates the group, but MTN Cloud doesn't apply its rules and the group
-doesn't show in the console. Until MTN fixes this, contact MTN Cloud support to set up the security
-groups you need. Instances and orders always get the project's `default` group.
+~> **Prefer the console for security groups.** MTN recommends creating and managing security groups
+and their rules through the **Security Groups** item in the console's service catalog: it creates and
+deletes groups, and lists, adds and removes their rules. Use the catalog item for this rather than
+this resource. Instances and orders always get the project's `default` group.
+
+-> Provider versions before 0.11.4 saved new security groups as disabled, which is why they didn't
+work as expected. From 0.11.4 groups are created enabled, and the next `terraform apply` enables
+groups made earlier (see `active` on `mtncloud_security_group`).
 
 ## Example Usage
 

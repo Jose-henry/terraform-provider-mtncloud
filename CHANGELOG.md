@@ -5,6 +5,7 @@ All notable changes to this provider. Format: [Keep a Changelog](https://keepach
 ## 0.11.4 (unreleased)
 
 - **Fixed: security groups are created enabled.** MTN Cloud 9.0.1 recorded a group created without the `active` flag as inactive. `mtncloud_security_group` now sends `active`, and if MTN Cloud still answers otherwise it enables the group with a second call; a group MTN Cloud keeps disabled is an error. The group is kept in state (not left behind) and is replaced by the next apply; if that keeps happening, contact MTN Cloud support rather than applying again. `zoneId` and the project are sent as before.
+- **Docs: manage security groups in the console.** The `mtncloud_security_group` and `mtncloud_security_group_rule` pages now recommend the **Security Groups** item in the console's service catalog for creating groups and managing their rules, in place of the old "don't rely on this resource" warning.
 - **Added: `active` on `mtncloud_security_group`** (default `true`) and on the `mtncloud_security_group` data source. Groups saved disabled by earlier releases show `active: false -> true` in the next plan and are enabled in place, without replacement. With `active` left out, a group disabled in the console is enabled again by the next apply: set `active = false` to keep it disabled. An update also corrects a group whose state changed in the console after the plan.
 
 ## 0.11.3 (2026-11-19)
