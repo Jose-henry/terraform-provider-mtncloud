@@ -2,6 +2,11 @@
 
 All notable changes to this provider. Format: [Keep a Changelog](https://keepachangelog.com), versions: SemVer.
 
+## 0.11.4 (unreleased)
+
+- **Fixed: security groups are created enabled.** MTN Cloud 9.0.1 recorded a group created without the `active` flag as inactive. `mtncloud_security_group` now sends `active`, and if MTN Cloud still answers otherwise it enables the group with a second call; a group MTN Cloud keeps disabled is an error. The group is kept in state (not left behind) and is replaced by the next apply; if that keeps happening, contact MTN Cloud support rather than applying again. `zoneId` and the project are sent as before.
+- **Added: `active` on `mtncloud_security_group`** (default `true`) and on the `mtncloud_security_group` data source. Groups saved disabled by earlier releases show `active: false -> true` in the next plan and are enabled in place, without replacement. With `active` left out, a group disabled in the console is enabled again by the next apply: set `active = false` to keep it disabled. An update also corrects a group whose state changed in the console after the plan.
+
 ## 0.11.3 (2026-11-19)
 
 - **Added: `role = "docker-worker"` on `mtncloud_load_balancer_cluster_member`** for a Docker cluster's hosts. It is the only name the provider shows for them: in state, IDs, plans and errors, MTN Cloud's own errors included. A configuration that used the cloud's internal code for Docker hosts (as MTN's console lists it) gets a plan-time error asking for `docker-worker`; the change replaces nothing. State saved by 0.11.2 is upgraded to `docker-worker` before Terraform refreshes or plans (schema version 1), so the old code doesn't show as a change; an output that refers to the resource's `id` shows the new ID once. An import ID with the console's spelling is stored as `docker-worker`.

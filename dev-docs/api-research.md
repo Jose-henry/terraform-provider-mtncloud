@@ -192,6 +192,25 @@ interface endpoints, and two resources rewriting one list would fight.
 - **Needs payload P3** (a real group with rules, to confirm the `ruleType` values and how OpenStack
   echoes ports back).
 
+### Security group `active` (2026-12-08)
+- Reported (owner's tester, MTN Cloud 9.0.1, 2026-12-03): groups created with `name`, `description`, `zoneId`,
+  `customOptions.resourcePoolId` and no `active` came back `"active": false` from POST and GET.
+- API reference (Context7): `securityGroup.active` (boolean) is an optional input on create (`addsecuritygroups`,
+  "Set to false to disable a security group") and on update (`updatesecuritygroups`, "Whether the security group
+  is active"); both responses carry `active`.
+- CLI 9.0.0 dry runs (sub-tenant remote, `-d`): `security-groups add --active on` sends
+  `{"securityGroup": {"name": ..., "active": true, ...}}`; `security-groups update <id> --active on` sends
+  `PUT /api/security-groups/{id}` with `{"securityGroup": {"active": true}}`.
+- Reads (2026-12-08): every group listed in a sub-tenant (50) and the first 200 of the master's were active,
+  and the live create of 2026-10-26 (fixture `create_response.json`) came back active.
+- **Reproduced live (2026-12-08, sub-tenant, project admin):** a group created by provider v0.11.3 (no
+  `active` sent) read back `"active": false`. The 0.11.4 build then planned `active = false -> true`, in place,
+  applied it (GET: `"active": true`), and planned `No changes.`; destroyed, 404 checked. The new acceptance
+  test `TestAccSecurityGroup_Active` also passed there (create active, empty plan, destroy).
+- Provider (0.11.4): create sends `active`; if the answer says otherwise or omits it, PUT `{"active": ...}`
+  and read back; still wrong is an error, with the group kept in state. `active` is an attribute (default
+  `true`): groups saved inactive by older releases are enabled in place by the next apply.
+
 ### Security group captures as a customer (2026-10-26, sub-tenant, reads and `-d` only)
 
 Request bodies (dry runs through `--payload`, so the CLI's own lookups were skipped; they show the

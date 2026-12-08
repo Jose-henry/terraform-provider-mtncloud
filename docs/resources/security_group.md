@@ -60,6 +60,7 @@ output "web_rules" {
 
 ### Optional
 
+- `active` (Boolean) Whether the security group is enabled. Defaults to `true`, so a group disabled outside Terraform is enabled again by the next apply unless `active = false`. Groups made by provider versions before 0.11.4 may have been saved as disabled: the next `terraform apply` enables them in place. If MTN Cloud keeps a new group in the other state, the apply fails and the group is replaced by the next apply: contact MTN Cloud support rather than applying again.
 - `description` (String) Description of the security group.
 - `project` (String) Project the group is created in, by name (for example `web-prod`; the full name with the tenant suffix also works). Defaults to the provider's `project`; changing that default later replaces a group that relies on it. Changing it to another project replaces the group.
 - `remove_default_egress` (Boolean) Remove the two default egress rules (allow all outbound traffic). Defaults to `false`. They are added when the group is created, but MTN Cloud only shows them after its sync, some time later; they are removed by the first `terraform apply` after that (`terraform plan` shows the pending change). **Until then the group allows all outbound traffic.**

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -36,16 +37,17 @@ func TestCreateSecurityGroup_SendsProjectAndCloud(t *testing.T) {
 	var body map[string]any
 	f.route("POST", "/api/security-groups", captureBody(t, &body, http.StatusOK, sgFixture(t, "create_response.json")))
 
-	g, err := f.client(t).CreateSecurityGroup(t.Context(), "web", "web servers", 9201)
+	g, err := f.client(t).CreateSecurityGroup(t.Context(), "web", "web servers", 9201, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sg := body["securityGroup"].(map[string]any)
 	opts := sg["customOptions"].(map[string]any)
-	if sg["name"] != "web" || sg["zoneId"] != float64(4) || opts["resourcePoolId"] != float64(9201) {
+	// zoneId and customOptions.resourcePoolId as before: the group is created straight into the project.
+	if sg["name"] != "web" || sg["zoneId"] != float64(4) || opts["resourcePoolId"] != float64(9201) || sg["active"] != true || len(sg) != 5 {
 		t.Errorf("request body = %v", body)
 	}
-	if g.ID != 9501 || len(g.Locations) != 1 || g.Locations[0].ProjectName != "web-prod-Acme" || g.Locations[0].ProjectID != 9201 || len(g.Rules) != 0 {
+	if g.ID != 9501 || !g.Active || len(g.Locations) != 1 || g.Locations[0].ProjectName != "web-prod-Acme" || g.Locations[0].ProjectID != 9201 || len(g.Rules) != 0 {
 		t.Errorf("group = %+v", g)
 	}
 }
@@ -155,11 +157,11 @@ func TestUpdateSecurityGroup_Body(t *testing.T) {
 	f := newFakeAPI(t)
 	var body map[string]any
 	f.route("PUT", "/api/security-groups/9501", captureBody(t, &body, http.StatusOK, sgFixture(t, "success.json")))
-	if err := f.client(t).UpdateSecurityGroup(t.Context(), 9501, "web2", ""); err != nil {
+	if err := f.client(t).UpdateSecurityGroup(t.Context(), 9501, "web2", "", true); err != nil {
 		t.Fatal(err)
 	}
 	sg := body["securityGroup"].(map[string]any)
-	if sg["name"] != "web2" || sg["description"] != "" {
+	if sg["name"] != "web2" || sg["description"] != "" || sg["active"] != true {
 		t.Errorf("body = %v", body)
 	}
 }
@@ -182,5 +184,64 @@ func TestFindSecurityGroup_MatchesNameAndProject(t *testing.T) {
 	}
 	if g, err := c.FindSecurityGroup(t.Context(), "web", 5); err != nil || g != nil {
 		t.Errorf("other project: got %+v, %v", g, err)
+	}
+}
+
+// MTN Cloud (9.0.1, 2026-12-03) recorded new groups as inactive. When the create's answer says so, or
+// doesn't say, the group is enabled with PUT {"securityGroup": {"active": true}}, as the platform's
+// CLI sends it, and read back.
+func TestCreateSecurityGroup_EnablesAnInactiveGroup(t *testing.T) {
+	created := string(sgFixture(t, "create_response.json"))
+	for name, answer := range map[string]string{
+		"says inactive": strings.Replace(created, `"active": true`, `"active": false`, 1),
+		"doesn't say":   strings.Replace(created, `"active": true,`, ``, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if answer == created {
+				t.Fatal("fixture not changed")
+			}
+			f := newFakeAPI(t)
+			f.withPlacement()
+			var put map[string]any
+			f.route("POST", "/api/security-groups", captureBody(t, &map[string]any{}, http.StatusOK, []byte(answer)))
+			f.route("PUT", "/api/security-groups/9501", captureBody(t, &put, http.StatusOK, sgFixture(t, "success.json")))
+			f.route("GET", "/api/security-groups/9501", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(created)) })
+			g, err := f.client(t).CreateSecurityGroup(t.Context(), "web", "", 9201, true)
+			if err != nil || !g.Active {
+				t.Fatalf("group %+v, err %v", g, err)
+			}
+			sg, _ := put["securityGroup"].(map[string]any)
+			if len(sg) != 1 || sg["active"] != true {
+				t.Errorf("PUT body = %v, want only active: true", put)
+			}
+		})
+	}
+}
+
+// A group MTN Cloud keeps inactive after the PUT is an error that names it, and the group is still
+// returned, so the resource keeps it in state instead of leaving it behind.
+func TestCreateSecurityGroup_StillInactive(t *testing.T) {
+	inactive := strings.Replace(string(sgFixture(t, "create_response.json")), `"active": true`, `"active": false`, 1)
+	f := newFakeAPI(t)
+	f.withPlacement()
+	f.route("POST", "/api/security-groups", captureBody(t, &map[string]any{}, http.StatusOK, []byte(inactive)))
+	f.route("PUT", "/api/security-groups/9501", captureBody(t, &map[string]any{}, http.StatusOK, sgFixture(t, "success.json")))
+	f.route("GET", "/api/security-groups/9501", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(inactive)) })
+	g, err := f.client(t).CreateSecurityGroup(t.Context(), "web", "", 9201, true)
+	if err == nil || !strings.Contains(err.Error(), "still disabled") || g == nil || g.ID != 9501 {
+		t.Fatalf("group %+v, err %v", g, err)
+	}
+}
+
+// A group that is already active when it comes back is not touched again.
+func TestCreateSecurityGroup_ActiveNeedsNoPut(t *testing.T) {
+	f := newFakeAPI(t)
+	f.withPlacement()
+	f.route("POST", "/api/security-groups", captureBody(t, &map[string]any{}, http.StatusOK, sgFixture(t, "create_response.json")))
+	f.route("PUT", "/api/security-groups/9501", func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("PUT sent for a group that is already active")
+	})
+	if _, err := f.client(t).CreateSecurityGroup(t.Context(), "web", "", 9201, true); err != nil {
+		t.Fatal(err)
 	}
 }

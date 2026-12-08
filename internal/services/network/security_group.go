@@ -45,6 +45,7 @@ type securityGroupModel struct {
 	Project             types.String `tfsdk:"project"`
 	Rules               types.Set    `tfsdk:"rules"`
 	RemoveDefaultEgress types.Bool   `tfsdk:"remove_default_egress"`
+	Active              types.Bool   `tfsdk:"active"`
 	AllRules            types.List   `tfsdk:"all_rules"`
 	ExternalID          types.String `tfsdk:"external_id"`
 }
@@ -176,6 +177,17 @@ func (r *securityGroupResource) Schema(_ context.Context, _ resource.SchemaReque
 					"They are added when the group is created, but MTN Cloud only shows them after its sync, some time later; " +
 					"they are removed by the first `terraform apply` after that (`terraform plan` shows the pending change). " +
 					"**Until then the group allows all outbound traffic.**",
+			},
+			"active": schema.BoolAttribute{
+				// Optional+Computed only because a schema default requires Computed.
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(true),
+				Description: "Whether the security group is enabled. Defaults to `true`, so a group disabled outside " +
+					"Terraform is enabled again by the next apply unless `active = false`. Groups made by provider versions " +
+					"before 0.11.4 may have been saved as disabled: the next `terraform apply` enables them in place. " +
+					"If MTN Cloud keeps a new group in the other state, the apply fails and the group is replaced by the " +
+					"next apply: contact MTN Cloud support rather than applying again.",
 			},
 			"all_rules": schema.ListNestedAttribute{
 				Computed: true,
@@ -351,7 +363,11 @@ func (r *securityGroupResource) Create(ctx context.Context, req resource.CreateR
 				"`terraform import <address> %d`, or choose another name.", plan.Project.ValueString(), name, existing.ID, existing.ID))
 		return
 	}
-	g, err := r.client.CreateSecurityGroup(ctx, name, desc, project.ID)
+	g, err := r.client.CreateSecurityGroup(ctx, name, desc, project.ID, plan.Active.ValueBool())
+	if err != nil && g != nil { // created, but not enabled as asked: keep it in state, not left behind
+		r.saveFailed(ctx, &plan, g, managed, err, resp)
+		return
+	}
 	if err != nil {
 		// The request may have been applied (rule 11). None existed a moment ago, so one now is ours.
 		if !client.MayHaveSucceeded(err) || ctx.Err() != nil {
@@ -364,6 +380,12 @@ func (r *securityGroupResource) Create(ctx context.Context, req resource.CreateR
 			return
 		}
 		g = found
+	}
+	if g.Active != plan.Active.ValueBool() { // found after a failed request: not yet set either way
+		if g, err = r.client.SetSecurityGroupActive(ctx, g, plan.Active.ValueBool()); err != nil {
+			r.saveFailed(ctx, &plan, g, managed, err, resp)
+			return
+		}
 	}
 
 	// Save the group before adding rules, so a failed rule never leaves it outside Terraform.
@@ -381,6 +403,14 @@ func (r *securityGroupResource) Create(ctx context.Context, req resource.CreateR
 	tenant := r.tenant(ctx, &resp.Diagnostics)
 	resp.Diagnostics.Append(refresh(ctx, &plan, g, tenant, managed, desired)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+// saveFailed keeps a group that was created but not enabled as asked in state, with the error, so it
+// is not left outside Terraform; the next plan shows the change still to make.
+func (r *securityGroupResource) saveFailed(ctx context.Context, plan *securityGroupModel, g *client.SecurityGroup, managed bool, err error, resp *resource.CreateResponse) {
+	resp.Diagnostics.AddAttributeError(path.Root("active"), fmt.Sprintf("Security group not set to active = %t", plan.Active.ValueBool()), err.Error())
+	resp.Diagnostics.Append(refresh(ctx, plan, g, r.tenant(ctx, &resp.Diagnostics), managed, nil)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
 func (r *securityGroupResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -434,8 +464,8 @@ func (r *securityGroupResource) Update(ctx context.Context, req resource.UpdateR
 	}
 	id, _ := strconv.ParseInt(state.ID.ValueString(), 10, 64)
 
-	if !plan.Name.Equal(state.Name) || !plan.Description.Equal(state.Description) {
-		if err := r.client.UpdateSecurityGroup(ctx, id, plan.Name.ValueString(), plan.Description.ValueString()); err != nil {
+	if !plan.Name.Equal(state.Name) || !plan.Description.Equal(state.Description) || !plan.Active.Equal(state.Active) {
+		if err := r.client.UpdateSecurityGroup(ctx, id, plan.Name.ValueString(), plan.Description.ValueString(), plan.Active.ValueBool()); err != nil {
 			resp.Diagnostics.AddError("Unable to update security group", err.Error())
 			return
 		}
@@ -444,6 +474,12 @@ func (r *securityGroupResource) Update(ctx context.Context, req resource.UpdateR
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to read security group", err.Error())
 		return
+	}
+	if g.Active != plan.Active.ValueBool() { // changed in the console since the plan, or the update didn't take
+		if g, err = r.client.SetSecurityGroupActive(ctx, g, plan.Active.ValueBool()); err != nil {
+			resp.Diagnostics.AddAttributeError(path.Root("active"), fmt.Sprintf("Security group not set to active = %t", plan.Active.ValueBool()), err.Error())
+			return
+		}
 	}
 	var deleteIDs []int64
 	var create []rule
@@ -522,6 +558,7 @@ func refresh(ctx context.Context, m *securityGroupModel, g *client.SecurityGroup
 	if (g.Description != "" && !syncedBlank) || !m.Description.IsNull() {
 		m.Description = types.StringValue(g.Description)
 	}
+	m.Active = types.BoolValue(g.Active)
 	m.ExternalID = types.StringValue(g.ExternalID)
 	if len(g.Locations) > 0 {
 		loc := g.Locations[0]
