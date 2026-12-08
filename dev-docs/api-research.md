@@ -799,3 +799,21 @@ Through the CLI on a QA MOS bucket (`mtncloud_mos_bucket`, console record from t
   punctuation removed), so `tf-acc-smb-x` is stored as `tfaccsmbx`.
 - Destroy places a deletion order (`deleteOnly`); the create and delete orders stay in Catalog >
   Inventory as records.
+
+## Network peering (catalog item `pcx-peer`, reads 2026-12-08)
+- Item 84 "MTN Network Peering", code `pcx-peer`, workflow 193 (task `pcxPeering`, shell, runs local), form
+  66 "Network Peering". Fields: `pcxAction` (radio, list 66: create, add, remove, merge, delete, list),
+  `pcxNewGroup` (text, pattern `^[a-z]([a-z0-9-]{0,18}[a-z0-9])?$`), `pcxGroup` and `pcxMergeGroup`
+  (typeahead, list 68 from labels), `pcxDesign` (list 73: mesh, hub), `pcxRouters` (typeahead, router IDs),
+  `pcxHub` (select, list 72). Lists 66 and 73 aren't readable by a sub-tenant (404); values read as master.
+- The script lowercases inputs and strips quotes and brackets, and takes router values as any run of digits
+  (console IDs) or UUIDs, so a JSON array of IDs works. Limits: 20 routers per order, 29 per group. Refuses
+  an existing name on create, a member on add, a non-member or the hub on remove; remove below 2 dissolves
+  the group. No lock between runs. The master tenant is refused.
+- Customer view (sub-tenant read): member networks carry `pcx-group:<group>` labels; the transit network
+  isn't listed; router interfaces list only the customer's networks. Group `xproj-test-01` read back as
+  routers 99 and 890.
+- Live run (2026-12-08, sub-tenant, project admin, objects `tf-acc-pcx-*`): a create order of 2 routers
+  took 52 s; labels were on the networks when the run ended (the plan right after was empty). An add
+  plus a remove took 98 s. Two groups may share a router (a second group with one router of the first
+  was accepted). A delete removes the hidden transit network (master phrase search: none left).

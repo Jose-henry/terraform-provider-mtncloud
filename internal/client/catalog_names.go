@@ -41,6 +41,7 @@ var CatalogNames = map[string]CatalogItemName{
 	"FMB003":         {"Fortinet FortiManager (BYOL)", []string{"MTN FortiManager (BYOL)"}},
 	"FAD003":         {"Fortinet FortiAnalyzer (BYOL)", []string{"MTN FortiAnalyzer (BYOL)"}},
 	"SPH004":         {"Sophos Firewall (BYOL)", []string{"MTN SOPHOS Firewall (BYOL)"}},
+	"pcx-peer":       {"MTN Network Peering", nil},
 }
 
 // CatalogRef is the reference to the item with this code: its name now, then its former names.

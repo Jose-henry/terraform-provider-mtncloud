@@ -4,6 +4,76 @@ Each entry records what was decided, why, and what it rules out. Change a decisi
 entry that supersedes it, never by editing history.
 
 
+## D-049 Network peering goes through MTN's catalog item, read back from its labels (owner, 2026-12-08)
+Owner: "go ahead with the peering ... through the catalog, but it should be robust enough for proper state
+management, and operations". `mtncloud_network_peering` orders catalog item `pcx-peer` ("MTN Network
+Peering", workflow PcxPeering.sh, MTN-Cloud-Service-Automation `VPC Peering (Operational)`), never the cloud
+directly: the script uses cloud admin credentials a tenant never has, and its rules (overlaps, route limits,
+ownership, add-before-remove) live there.
+- **One order per action**, form values `pcxAction` (create/add/remove/delete; merge and list unused),
+  `pcxNewGroup`, `pcxGroup`, `pcxDesign` (`mesh`/`hub`, shown as `full_mesh`/`hub_and_spoke`),
+  `pcxRouters` (router IDs), `pcxHub`. Values from option lists 66 and 73 (read as master, 2026-12-08).
+- **ID = the group's name.** The workflow knows a group only by name; its transit network is hidden from
+  tenants. Documented exception to "the ID is the server's ID".
+- **Read** = the `pcx-group:<name>` labels the script rewrites on every run on each network of a member
+  router; members are the routers with such a network. Design and hub aren't readable: kept from state,
+  changes recreate the group, import adopts them from config (RequiresReplaceIf skips an imported state).
+  A stale label can only make an add refused ("already in group", nothing changed), never a wrong change.
+- **Update** adds first, then removes, at most 20 routers per order (the script's limit). The script
+  checks its 29-router cap after every order, so near the cap just enough routers are removed first. A
+  failure saves the routers the group has by then.
+- **A hub that left the group** is replaced (warning in the plan) only when its router no longer
+  exists (`ListRouters`) and the plan names another hub that does; with the old hub still named, the
+  plan stops ("Set hub to another router"). When the hub router exists but shows in no labelled network
+  of the group, the plan warns (no replace) and says to order List, then `-replace` if List confirms;
+  a warning, not an error, because an error would also stop that `-replace` (Terraform plans with the
+  provider first; tested with a taint): the labels
+  can't tell "left" from "networks unplugged" (MTN's README, "Hub gone": a failed console delete of the
+  hub unplugs its networks and keeps it the hub), and replacing would delete a working group whose
+  recreate fails ("router has none of your networks"). Review finding, 2026-12-08. Until 2026-12-08 the script refused
+  every action on such a group, delete included, so the plan stopped; MTN's fix (automation repo
+  cbb10b9) lets Delete through and still refuses add, remove and merge ("order Delete for this group,
+  then create it again"). The replace goes on `routers`, which always differs then (Terraform core
+  replaces only on a path that changes). A refusal with either wording ("is hub and spoke but its hub
+  router has left it") tells the user to `terraform apply -replace`: the script can know before the
+  labels do. The provider doesn't parse List output (a List is an order, about 50 s), so `hub` isn't
+  set null from it; the labels are the only signal a tenant login has (a router's interfaces don't show
+  its peering port, checked on a live router list), and a member with none of the tenant's networks
+  can't be seen.
+- **Deleting a router still in a group** (`mtncloud_router`): refused at apply, before the API call
+  (`RouterPeeringGroups`: one read of the router and one per network, not full lists; the message
+  says to order List if the labels are stale; a failed check is logged and the delete goes on),
+  because MTN Cloud unplugs the router's networks and then fails ("ports still attached"). Seen live
+  (2026-12-08): Terraform runs the delete of a router removed from the configuration *before* the
+  update of the group that listed it (the update waits for the destroy; a 5-minute wait in Delete just
+  timed out, so it was removed). With `lifecycle { create_before_destroy = true }` on the router, one
+  apply updated the group first (34 s), then deleted the router (3 s), and the plan after was empty:
+  the docs and the error recommend it. MTN's runs rewrite the labels at their end, so a router deleted
+  after its group passes.
+- Job output is read from the ordered item's own execution (`execution.id`), never the newest
+  execution, so concurrent orders under one user can't be mixed up.
+- **Create** refuses a name that exists (import instead); the hub goes in the first order. A create that
+  fails after making the group keeps it in state, so the next apply replaces it. A create refused with
+  "No changes were made." keeps nothing, so a group of that name made elsewhere meanwhile is never adopted.
+- **Routers by ID or name** (owner asked, 2026-12-08): `routers` and `hub` take either. One router list
+  per plan/apply resolves them; a value of only digits is an ID. A name shared by two routers, an unknown
+  router, one router listed twice, or a hub outside the group fails at plan time. Orders always carry IDs.
+  State keeps each router as written (ID or name) so the plan stays empty; routers added outside
+  Terraform read back as IDs. A router renamed outside Terraform no longer matches its name: the plan
+  fails with "no router named", and the fix is to write the new name or the ID.
+  Review fixes (same day): a router made in the same apply has an unknown ID or a not-yet-found name at
+  plan time, so plan checks only what it can and apply resolves again before any order. Rewriting the
+  hub as the same router (ID for name) is an update with no order, not a new group; ModifyPlan decides
+  this, since the framework lets ModifyPlan add replace paths but not remove them, and a plan
+  modifier has no client (the schema comes from an unconfigured instance). A name another router
+  takes later: Read writes that member as its ID, Update takes the members from MTN Cloud, and the
+  "lost its hub" check looks only at the group's own routers. A mistyped new hub for an existing group
+  stops the plan, since the replacement would delete the group before finding the name is wrong.
+- Live QA 2026-12-08 (dev tenant, project admin, `tf-acc-pcx-*`): create 52 s, in-place swap 98 s,
+  import adopts design with no order, empty plan after each, destroy removes the hidden transit too.
+- **One peering order at a time** per provider (client key lock): the script has no lock, and a run
+  recalculates every group sharing a router.
+
 ## D-048 A Docker cluster's hosts are `docker-worker`; the cloud's code is never shown (owner, 2026-11-19)
 Owner: the cloud's role code for Docker hosts (the upstream product name plus "-node") "should never be shown,
 even in the output or results of any operations, it should always be docker-worker".

@@ -6,8 +6,8 @@ The cloud (`MTNNG_CLOUD_AZ_1`) is found automatically: you never configure it.
 
 | | Resources | Data sources |
 |---|---|---|
-| Available today | 124 | 114 |
-| Usable with a customer (sub-tenant) login | 124 | 109 |
+| Available today | 125 | 116 |
+| Usable with a customer (sub-tenant) login | 125 | 111 |
 | Master tenant only | 0 | 0 |
 | Not checked yet with a customer login | 0 | 5 |
 | Coming next | 2 | 0 |
@@ -222,6 +222,7 @@ MTN Networks and MTN Routers, security groups (instance firewalls) and their rul
 | [`mtncloud_ipv4_ip_pool`](../docs/resources/ipv4_ip_pool.md) | Yes (read verified) |
 | [`mtncloud_network`](../docs/resources/network.md) | Yes, built for customers |
 | [`mtncloud_network_domain`](../docs/resources/network_domain.md) | Yes (read verified) |
+| [`mtncloud_network_peering`](../docs/resources/network_peering.md) | Yes (read verified) |
 | [`mtncloud_router`](../docs/resources/router.md) | Yes, built for customers |
 | [`mtncloud_security_group`](../docs/resources/security_group.md) | Yes, built for customers |
 | [`mtncloud_security_group_rule`](../docs/resources/security_group_rule.md) | Yes, built for customers |
@@ -339,6 +340,8 @@ Autoscaling thresholds.
 | [`mtncloud_floating_ips`](../docs/data-sources/floating_ips.md) | Yes (read verified) |
 | [`mtncloud_network`](../docs/data-sources/network.md) | Yes (read verified) |
 | [`mtncloud_network_group`](../docs/data-sources/network_group.md) | Yes (read verified) |
+| [`mtncloud_network_peering`](../docs/data-sources/network_peering.md) | Yes (read verified) |
+| [`mtncloud_network_peerings`](../docs/data-sources/network_peerings.md) | Yes (read verified) |
 | [`mtncloud_network_subnet`](../docs/data-sources/network_subnet.md) | Yes (read verified) |
 | [`mtncloud_network_subnets`](../docs/data-sources/network_subnets.md) | Yes (read verified) |
 | [`mtncloud_networks`](../docs/data-sources/networks.md) | Yes (read verified) |

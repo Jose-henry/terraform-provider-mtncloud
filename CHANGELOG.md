@@ -2,6 +2,11 @@
 
 All notable changes to this provider. Format: [Keep a Changelog](https://keepachangelog.com), versions: SemVer.
 
+## 0.12.0 (2026-12-08)
+
+- **Added: network peering: `mtncloud_network_peering` (resource and data source) and `mtncloud_network_peerings`.** Peer MTN Routers, in one project or several, in a full mesh or through a hub router. Every change is an order of the **MTN Network Peering** catalog item: routers are added and removed in place (added first), a group changed or deleted in the console is put back on the next apply, and an existing group can be imported by name. Routers and the hub are given by ID or by name, mixed: names are checked at plan time (a name shared by two routers asks for the ID) and kept in state as written. The `mtncloud_network_peering` data source finds one group by its name, or by a router or network in it (ID or name); `mtncloud_network_peerings` lists your groups, optionally only those with a given router or network. Both show each group's routers and networks, with names and address ranges. A hub-and-spoke group whose hub router has left it outside Terraform is replaced (MTN Cloud only deletes such a group), and destroying it works.
+- **Changed: `mtncloud_router` won't delete a router that is still in a peering group.** MTN Cloud would unplug its networks and then refuse the delete; take the router out of its group first, or give your routers `lifecycle { create_before_destroy = true }` so one apply updates the group before it deletes the router.
+
 ## 0.11.3 (2026-11-19)
 
 - **Added: `role = "docker-worker"` on `mtncloud_load_balancer_cluster_member`** for a Docker cluster's hosts. It is the only name the provider shows for them: in state, IDs, plans and errors, MTN Cloud's own errors included. A configuration that used the cloud's internal code for Docker hosts (as MTN's console lists it) gets a plan-time error asking for `docker-worker`; the change replaces nothing. State saved by 0.11.2 is upgraded to `docker-worker` before Terraform refreshes or plans (schema version 1), so the old code doesn't show as a change; an output that refers to the resource's `id` shows the new ID once. An import ID with the console's spelling is stored as `docker-worker`.
