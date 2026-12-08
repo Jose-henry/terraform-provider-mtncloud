@@ -185,7 +185,7 @@ func (r *securityGroupResource) Schema(_ context.Context, _ resource.SchemaReque
 				Default:  booldefault.StaticBool(true),
 				Description: "Whether the security group is enabled. Defaults to `true`, so a group disabled outside " +
 					"Terraform is enabled again by the next apply unless `active = false`. Groups made by provider versions " +
-					"before 0.11.4 may have been saved as disabled: the next `terraform apply` enables them in place. " +
+					"before 0.12.1 may have been saved as disabled: the next `terraform apply` enables them in place. " +
 					"If MTN Cloud keeps a new group in the other state, the apply fails and the group is replaced by the " +
 					"next apply: contact MTN Cloud support rather than applying again.",
 			},

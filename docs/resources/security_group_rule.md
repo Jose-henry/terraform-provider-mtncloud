@@ -14,8 +14,8 @@ and their rules through the **Security Groups** item in the console's service ca
 deletes groups, and lists, adds and removes their rules. Use the catalog item for this rather than
 this resource. Instances and orders always get the project's `default` group.
 
--> Provider versions before 0.11.4 saved new security groups as disabled, which is why they didn't
-work as expected. From 0.11.4 groups are created enabled, and the next `terraform apply` enables
+-> Provider versions before 0.12.1 saved new security groups as disabled, which is why they didn't
+work as expected. From 0.12.1 groups are created enabled, and the next `terraform apply` enables
 groups made earlier (see `active` on `mtncloud_security_group`).
 
 ## Example Usage

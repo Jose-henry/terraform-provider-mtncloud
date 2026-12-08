@@ -204,5 +204,5 @@ func (p *mtncloudProvider) Resources(context.Context) []func() resource.Resource
 }
 
 func (p *mtncloudProvider) DataSources(context.Context) []func() datasource.DataSource {
-	return slices.Concat(lookup.DataSources(), network.DataSources(), loadbalancer.DataSources(), storage.DataSources())
+	return slices.Concat(lookup.DataSources(), network.DataSources(), loadbalancer.DataSources(), storage.DataSources(), catalog.DataSources())
 }

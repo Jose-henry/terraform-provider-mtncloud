@@ -510,3 +510,27 @@ func TestRouter_ProviderProject(t *testing.T) {
 		},
 	})
 }
+
+// A router still in a peering group isn't deleted: MTN Cloud would unplug its networks and then
+// refuse. Out of the group, it is.
+func TestRouter_DeleteRefusedWhilePeered(t *testing.T) {
+	f, nets, routers := newRouterFakes(t)
+	withRouter := routerConfig(f, `  name = "edge"
+  networks = [mtncloud_network.app.id]`)
+	without := strings.Split(withRouter, `resource "mtncloud_router"`)[0]
+	label := func(l ...any) { nets.set(nets.byName("app-net"), "labels", l) }
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories(),
+		Steps: []resource.TestStep{
+			{Config: withRouter},
+			{PreConfig: func() { label("app", "pcx-group:core") }, Config: without,
+				ExpectError: regexp.MustCompile(`(?s)Router is in a peering group.*peering group core.*create_before_destroy.*order\s+List`)},
+			{PreConfig: func() { label("app") }, Config: without, Check: func(*terraform.State) error {
+				if id := routers.byName("edge"); id != 0 {
+					return fmt.Errorf("router %d still there", id)
+				}
+				return nil
+			}},
+		},
+	})
+}
