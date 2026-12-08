@@ -115,3 +115,40 @@ func TestOrderPeering_OneAtATime(t *testing.T) {
 		t.Errorf("%d peering orders ran at once, want 1", most)
 	}
 }
+
+// A router's groups come from the labels on the networks it has now: one read of the router and one
+// per network. A network gone meanwhile (404) is skipped; any other failure is returned.
+func TestRouterPeeringGroups(t *testing.T) {
+	f := newFakeAPI(t)
+	f.route("GET", "/api/networks/routers/99", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"networkRouter":{"id":99,"name":"r1","interfaces":[
+			{"network":{"id":112}},{"network":{"id":113}},{"network":{"id":114}},{"network":null}]}}`))
+	})
+	f.route("GET", "/api/networks/112", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"network":{"id":112,"labels":["web","pcx-group:edge","pcx-group:core"]}}`))
+	})
+	f.route("GET", "/api/networks/113", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"network":{"id":113,"labels":["pcx-group:core","pcx-group:"]}}`))
+	})
+	var refuse atomic.Bool
+	f.route("GET", "/api/networks/114", func(w http.ResponseWriter, _ *http.Request) {
+		if refuse.Load() {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"success":false,"msg":"forbidden"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	c := f.client(t)
+	got, err := c.RouterPeeringGroups(t.Context(), 99)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"core", "edge"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("groups = %q, want %q", got, want)
+	}
+	refuse.Store(true)
+	if _, err := c.RouterPeeringGroups(t.Context(), 99); err == nil {
+		t.Error("a refused network read was not returned as an error")
+	}
+}

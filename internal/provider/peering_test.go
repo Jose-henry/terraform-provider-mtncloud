@@ -33,6 +33,11 @@ type pcxStore struct {
 	removeFails bool             // every remove order fails
 	// sneak, when set, is a group made in the console just before the next order runs.
 	sneak string
+	// hubGone: the workflow finds the hub gone while the labels still show it (its peering port
+	// removed, labels not yet rewritten).
+	hubGone bool
+	// deleted routers no longer exist (an admin deleted them).
+	deleted map[int64]bool
 	// names gives a router another name than router-96NN.
 	names map[int64]string
 }
@@ -103,8 +108,9 @@ func (s *pcxStore) run(cfg map[string]any) string {
 		if g == nil {
 			return fmt.Sprintf("group '%s' does not exist", name)
 		}
-		if g.design == "hub" && !slices.Contains(g.members, g.hub) {
-			return fmt.Sprintf("group '%s' is hub and spoke but its hub router has left it; delete the group and create it again", name)
+		// Since 2026-12-08 the workflow deletes such a group; it refuses the rest.
+		if action != "delete" && g.design == "hub" && (!slices.Contains(g.members, g.hub) || s.hubGone) {
+			return fmt.Sprintf("group '%s' is hub and spoke but its hub router has left it; order Delete for this group, then create it again", name)
 		}
 	default:
 		return "unknown action"
@@ -197,6 +203,9 @@ func (s *pcxStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/networks/routers":
 		var rs []any
 		for rid := int64(9601); rid <= 9630; rid++ {
+			if s.deleted[rid] {
+				continue
+			}
 			name := fmt.Sprint("router-", rid)
 			if n := s.names[rid]; n != "" {
 				name = n
@@ -355,10 +364,12 @@ func TestNetworkPeering_HubAndSpoke(t *testing.T) {
 		}
 		return "[" + strings.Join(ids, ", ") + "]"
 	}
-	hubCfg := func() string {
+	hubCfgOf := func(routers string) string {
 		return f.providerConfig() + "resource \"mtncloud_network_peering\" \"hub\" {\n  name = \"hub\"\n  design = \"hub_and_spoke\"\n" +
-			"  routers = " + routersFrom(1, 20, 26, 30) + "\n  hub = \"9601\"\n}\n"
+			"  routers = " + routers + "\n  hub = \"9601\"\n}\n"
 	}
+	hubCfg := func() string { return hubCfgOf(routersFrom(1, 20, 26, 30)) }
+	newHub := strings.Replace(hubCfgOf(routersFrom(2, 20, 26, 30)), `hub = "9601"`, `hub = "9602"`, 1)
 	replace := resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
 		plancheck.ExpectResourceAction("mtncloud_network_peering.hub", plancheck.ResourceActionDestroyBeforeCreate)}}
 	first := "create 9625 9601 9602 9603 9604 9605 9606 9607 9608 9609 9610 9611 9612 9613 9614 9615 9616 9617 9618 9619"
@@ -383,20 +394,47 @@ func TestNetworkPeering_HubAndSpoke(t *testing.T) {
 			// A swap of 5 routers in a group of 25: adding first would make 30, so one goes first.
 			{Config: hubCfg(),
 				Check: expectOrders(s, &from, "remove 9621", "add 9626 9627 9628 9629 9630", "remove 9622 9623 9624 9625")},
-			// The hub left the group in the console: MTN refuses every change to it, so the plan stops.
+			// The hub shows in none of your networks but its router still exists: its networks may only
+			// have been unplugged (it is still the hub in the cloud), so nothing is replaced; the plan
+			// warns. Here it has really left: putting it back is refused, with the advice to replace...
+			{PreConfig: func() { s.edit(func() { hubLeaves(s.groups["hub"]) }) }, Config: hubCfg(),
+				ExpectError: regexp.MustCompile(`(?s)Peering group lost its hub.*apply\s+-replace`)},
+			// ...and that advice works (a taint is the same replace as terraform apply -replace).
+			{Config: hubCfg(), Taint: []string{"mtncloud_network_peering.hub"}, Check: expectOrders(s, &from, "add 9601", "delete",
+				"create 9601 9602 9603 9604 9605 9606 9607 9608 9609 9610 9611 9612 9613 9614 9615 9616 9617 9618 9619 9620",
+				"add 9626 9627 9628 9629 9630")},
+			{Config: hubCfg(), ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
+			// MTN finds the hub gone before the labels show it: the refused order says what to do.
+			{PreConfig: func() { s.edit(func() { s.hubGone = true }) }, Config: hubCfgOf(routersFrom(1, 20, 26, 29)),
+				ExpectError: regexp.MustCompile(`(?s)Peering group lost its hub.*apply\s+-replace`)},
+			// The hub's router was deleted: the plan stops until another hub is chosen...
 			{PreConfig: func() {
-				s.edit(func() {
-					g := s.groups["hub"]
-					g.members = slices.DeleteFunc(g.members, func(r int64) bool { return r == 9601 })
-				})
-			}, Config: hubCfg(),
-				ExpectError: regexp.MustCompile(`(?s)Peering group lost its hub.*Contact MTN Cloud support`)},
-			// The hub back, so the test can destroy the group (MTN refuses that too while it is gone).
-			{PreConfig: func() { s.edit(func() { s.groups["hub"].members = append(s.groups["hub"].members, 9601) }) },
-				Config:           hubCfg(),
-				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
+				s.edit(func() { s.hubGone = false; hubLeaves(s.groups["hub"]); s.deleted = map[int64]bool{9601: true} })
+			}, Config: hubCfg(), PlanOnly: true, ExpectError: regexp.MustCompile(`no router with ID 9601`)},
+			// ...and then the group is deleted and created again with the new hub.
+			// (The refused remove of the step before counts as an order placed.)
+			{Config: newHub, ConfigPlanChecks: replace, Check: expectOrders(s, &from, "remove 9630", "delete",
+				"create 9602 9603 9604 9605 9606 9607 9608 9609 9610 9611 9612 9613 9614 9615 9616 9617 9618 9619 9620 9626",
+				"add 9627 9628 9629 9630")},
+			{Config: newHub, ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
+			// Destroying a group whose hub has left works (the resource taken out of the configuration
+			// plans the same delete as terraform destroy).
+			{PreConfig: func() { s.edit(func() { hubLeaves(s.groups["hub"]) }) }, Config: f.providerConfig(),
+				Check: func(*terraform.State) error {
+					s.mu.Lock()
+					defer s.mu.Unlock()
+					if s.groups["hub"] != nil {
+						return fmt.Errorf("group still there: %+v", s.groups["hub"])
+					}
+					return nil
+				}},
 		},
 	})
+}
+
+// hubLeaves takes the hub out of the group, as removing its peering port does.
+func hubLeaves(g *pcxGroup) {
+	g.members = slices.DeleteFunc(g.members, func(r int64) bool { return r == g.hub })
 }
 
 // Failed orders say why in the workflow's words. A failed change keeps the routers the group has;

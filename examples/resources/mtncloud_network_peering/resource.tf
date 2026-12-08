@@ -17,3 +17,13 @@ resource "mtncloud_network_peering" "branches" {
   hub     = mtncloud_router.hub.id
   routers = concat([mtncloud_router.hub.id], [for r in mtncloud_router.branch : r.id])
 }
+
+# A router in a group: create_before_destroy lets one apply drop it from the group and then delete it.
+resource "mtncloud_router" "web" {
+  name     = "web"
+  networks = [mtncloud_network.web.id]
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}

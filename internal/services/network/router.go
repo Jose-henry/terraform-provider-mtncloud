@@ -22,6 +22,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
+	"github.com/hashicorp/terraform-plugin-log/tflog"
+
 	"github.com/mtn/terraform-provider-mtncloud/internal/client"
 	"github.com/mtn/terraform-provider-mtncloud/internal/normalize"
 	"github.com/mtn/terraform-provider-mtncloud/internal/planmodifiers"
@@ -423,6 +425,26 @@ func (r *routerResource) Delete(ctx context.Context, req resource.DeleteRequest,
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	id, _ := strconv.ParseInt(state.ID.ValueString(), 10, 64)
+	// A router still in a peering group keeps its port on the group's peering network: MTN Cloud
+	// would unplug the router's own networks and then refuse the delete ("has ports still
+	// attached"). Checked at apply, not plan: a group changed earlier in the same apply may have
+	// dropped the router already. Terraform runs the delete of a router the configuration no longer
+	// names before the update of a group that referred to it, unless the router has
+	// create_before_destroy (seen live). Best effort: if the check can't be made, the delete goes
+	// ahead as before.
+	groups, err := r.client.RouterPeeringGroups(ctx, id)
+	switch {
+	case err != nil && !client.IsNotFound(err):
+		tflog.Warn(ctx, "could not check the router's peering groups before deleting it", map[string]any{"router_id": id, "error": err.Error()})
+	case len(groups) > 0:
+		resp.Diagnostics.AddError("Router is in a peering group",
+			fmt.Sprintf("Router %d is in peering group %s. Deleting it now would unplug its networks and then fail. Remove it "+
+				"from the group first (its mtncloud_network_peering, or the MTN Network Peering catalog item); if it is a "+
+				"group's hub, destroy that group. To do both in one apply, give the router lifecycle { create_before_destroy "+
+				"= true }. If the group no longer exists, order List from the MTN Network Peering catalog item to refresh the "+
+				"group labels, then apply again.", id, strings.Join(groups, ", ")))
+		return
+	}
 	if err := r.client.DeleteRouter(ctx, id); err != nil {
 		resp.Diagnostics.AddError("Unable to delete router", err.Error())
 		return

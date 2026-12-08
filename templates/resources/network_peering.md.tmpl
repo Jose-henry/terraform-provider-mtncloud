@@ -46,9 +46,25 @@ import records them and orders nothing.
   If the labels look wrong, order **List** from the catalog item: it rewrites them.
 - **Design and hub can't be read back.** Changing either (the hub to another router) recreates the group: it is deleted, then
   created again, so its routers lose their peering routes for the few minutes in between.
-- **A hub that left the group outside Terraform** (its router deleted, for example) stops the plan
-  with an error: MTN Cloud refuses every change to such a group, deleting it included. Contact MTN
-  Cloud support to delete the group, then run `terraform state rm` on the resource and apply again.
+- **A hub that left the group outside Terraform:** MTN Cloud only deletes such a group, and destroying
+  it works as for any group. A hub can't leave by accident: MTN Cloud keeps it plugged into the group
+  while it still has routes through it, so it takes an admin. What the plan does:
+  - The hub's router no longer exists: the plan stops until you set `hub` to another of the routers;
+    the group is then deleted and created again (the plan warns that the hub has left).
+  - The hub's router exists but shows in none of your networks of the group (its networks were
+    unplugged, as a failed router delete in the console does, so it may well still be the hub): the
+    plan replaces nothing and warns. Order **List** from the catalog item, which refreshes the group;
+    if List says the hub router is missing, run `terraform apply -replace` on the resource.
+  - If MTN Cloud refuses a change because the hub has left, the apply stops with "Peering group lost
+    its hub": run `terraform apply -replace` on the resource.
+- **Deleting a router that is in a group:** `mtncloud_router` refuses to delete a router still in a
+  peering group (MTN Cloud would unplug its networks and then refuse the delete). Terraform deletes a
+  router you remove from the configuration *before* it updates the group that listed it, so to do
+  both in one apply give your routers `lifecycle { create_before_destroy = true }` (Terraform then
+  updates the group first). Otherwise take the router out of `routers`, apply, then remove the router.
+  For a hub, destroy the group.
+- **What a login can see:** a group's routers are found through the labels on your networks, so a
+  router in a group with none of your networks on it doesn't show.
 - **A create that fails part way** (a group of more than 20 routers whose second order is refused)
   leaves the group in state, and the next apply replaces it. A create refused before any change
   leaves nothing behind.

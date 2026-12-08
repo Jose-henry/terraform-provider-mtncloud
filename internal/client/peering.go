@@ -127,3 +127,29 @@ func (c *Client) OrderPeering(ctx context.Context, itemName string, config map[s
 	}
 	return item, err
 }
+
+// RouterPeeringGroups returns the peering groups a router is in, sorted, from the labels on the
+// networks it has now: one read of the router and one per network, not a list of everything.
+func (c *Client) RouterPeeringGroups(ctx context.Context, routerID int64) ([]string, error) {
+	rt, err := c.GetRouter(ctx, routerID)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, id := range rt.NetworkIDs {
+		n, err := c.GetNetwork(ctx, id)
+		if IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range n.Labels {
+			if g, ok := strings.CutPrefix(l, peeringLabel); ok && g != "" && !slices.Contains(out, g) {
+				out = append(out, g)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}

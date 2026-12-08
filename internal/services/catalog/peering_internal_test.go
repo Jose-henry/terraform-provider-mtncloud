@@ -71,3 +71,16 @@ func TestPeeringRouterNames(t *testing.T) {
 		}
 	}
 }
+
+// MTN's refusal for a group whose hub has left, in both wordings (before and since 2026-12-08).
+func TestHubLeftRefusal(t *testing.T) {
+	for msg, want := range map[string]bool{
+		"group 'core' is hub and spoke but its hub router has left it; delete the group and create it again":              true,
+		"group 'core' is hub and spoke but its hub router has left it; order Delete for this group, then create it again": true,
+		"router 9601 is already in group 'core'. No changes were made.":                                                   false,
+	} {
+		if got := hubLeftRefusal(msg); got != want {
+			t.Errorf("hubLeftRefusal(%q) = %v, want %v", msg, got, want)
+		}
+	}
+}

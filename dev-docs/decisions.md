@@ -22,10 +22,36 @@ ownership, add-before-remove) live there.
 - **Update** adds first, then removes, at most 20 routers per order (the script's limit). The script
   checks its 29-router cap after every order, so near the cap just enough routers are removed first. A
   failure saves the routers the group has by then.
-- **A hub that left the group** stops the plan with an error: the script refuses every action on such a
-  group except create, delete included (PcxPeering.sh, "its hub router has left it"), so the provider
-  can't repair it. Reported to the owner: the script's own message says to delete and recreate, but its
-  delete is refused too.
+- **A hub that left the group** is replaced (warning in the plan) only when its router no longer
+  exists (`ListRouters`) and the plan names another hub that does; with the old hub still named, the
+  plan stops ("Set hub to another router"). When the hub router exists but shows in no labelled network
+  of the group, the plan warns (no replace) and says to order List, then `-replace` if List confirms;
+  a warning, not an error, because an error would also stop that `-replace` (Terraform plans with the
+  provider first; tested with a taint): the labels
+  can't tell "left" from "networks unplugged" (MTN's README, "Hub gone": a failed console delete of the
+  hub unplugs its networks and keeps it the hub), and replacing would delete a working group whose
+  recreate fails ("router has none of your networks"). Review finding, 2026-12-08. Until 2026-12-08 the script refused
+  every action on such a group, delete included, so the plan stopped; MTN's fix (automation repo
+  cbb10b9) lets Delete through and still refuses add, remove and merge ("order Delete for this group,
+  then create it again"). The replace goes on `routers`, which always differs then (Terraform core
+  replaces only on a path that changes). A refusal with either wording ("is hub and spoke but its hub
+  router has left it") tells the user to `terraform apply -replace`: the script can know before the
+  labels do. The provider doesn't parse List output (a List is an order, about 50 s), so `hub` isn't
+  set null from it; the labels are the only signal a tenant login has (a router's interfaces don't show
+  its peering port, checked on a live router list), and a member with none of the tenant's networks
+  can't be seen.
+- **Deleting a router still in a group** (`mtncloud_router`): refused at apply, before the API call
+  (`RouterPeeringGroups`: one read of the router and one per network, not full lists; the message
+  says to order List if the labels are stale; a failed check is logged and the delete goes on),
+  because MTN Cloud unplugs the router's networks and then fails ("ports still attached"). Seen live
+  (2026-12-08): Terraform runs the delete of a router removed from the configuration *before* the
+  update of the group that listed it (the update waits for the destroy; a 5-minute wait in Delete just
+  timed out, so it was removed). With `lifecycle { create_before_destroy = true }` on the router, one
+  apply updated the group first (34 s), then deleted the router (3 s), and the plan after was empty:
+  the docs and the error recommend it. MTN's runs rewrite the labels at their end, so a router deleted
+  after its group passes.
+- Job output is read from the ordered item's own execution (`execution.id`), never the newest
+  execution, so concurrent orders under one user can't be mixed up.
 - **Create** refuses a name that exists (import instead); the hub goes in the first order. A create that
   fails after making the group keeps it in state, so the next apply replaces it. A create refused with
   "No changes were made." keeps nothing, so a group of that name made elsewhere meanwhile is never adopted.

@@ -278,10 +278,9 @@ func (r *peeringResource) ValidateConfig(ctx context.Context, req resource.Valid
 }
 
 // ModifyPlan resolves the routers and the hub the plan names, so a wrong name, a name shared by
-// two routers, a router listed twice or a hub outside the group fails at plan time. It also stops
-// a plan for a hub-and-spoke group whose hub has left it outside Terraform: MTN's workflow refuses
-// every order for such a group, deleting it included (PcxPeering.sh: "its hub router has left it"),
-// so neither an update nor a replacement can work.
+// two routers, a router listed twice or a hub outside the group fails at plan time. It also plans
+// a hub-and-spoke group whose hub has left it outside Terraform as deleted and created again:
+// MTN's workflow (PcxPeering.sh, "its hub router has left it") refuses any other order for it.
 func (r *peeringResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	if req.Plan.Raw.IsNull() {
 		return
@@ -371,12 +370,46 @@ func (r *peeringResource) ModifyPlan(ctx context.Context, req resource.ModifyPla
 	if !hubbed {
 		return
 	}
-	if _, in := hubOf(state.Hub.ValueString(), stateRefs, idx); !in {
-		resp.Diagnostics.AddAttributeError(path.Root("hub"), "Peering group lost its hub",
-			fmt.Sprintf("The hub (router %s) has left peering group %q outside Terraform. MTN Cloud refuses every change to "+
-				"such a group, deleting it included, so Terraform can't repair it. Contact MTN Cloud support to delete the "+
-				"group, then run terraform state rm on this resource and apply again to create it.", state.Hub.ValueString(), state.ID.ValueString()))
+	// MTN's workflow refuses to add or remove routers in a group whose hub has left; it only deletes
+	// it. So the group is created again: routers always differ then (the configuration lists the
+	// hub, the group no longer has it), and Terraform replaces only on a path that changes.
+	_, in := hubOf(state.Hub.ValueString(), stateRefs, idx)
+	if in || plan.Routers.Equal(state.Routers) {
+		return
 	}
+	hubRef, g := state.Hub.ValueString(), state.ID.ValueString()
+	hubExists := slices.ContainsFunc(idx, func(rt *client.Router) bool { return is(rt.ID, rt.Name, hubRef) })
+	_, planErr := idx.resolve(plan.Hub.ValueString())
+	switch {
+	case hubExists:
+		// The labels only show routers with a network of this login's: a hub whose networks were
+		// unplugged (a failed router delete does that) is still the group's hub in the cloud. So no
+		// replace here, and a warning rather than an error: an error would also stop the
+		// terraform apply -replace this advises (Terraform plans with the provider first).
+		resp.Diagnostics.AddAttributeWarning(path.Root("hub"), "Peering group's hub not seen",
+			fmt.Sprintf("Hub router %s shows in no network of group %q that you can see: its networks may have been unplugged, "+
+				"or it may have left the group. Order List from the MTN Network Peering catalog item to refresh the group, then "+
+				"plan again. If List says the hub router is missing, run terraform apply -replace on this resource to delete "+
+				"the group and create it again.", hubRef, g))
+	case planErr != nil:
+		resp.Diagnostics.AddAttributeError(path.Root("hub"), "Peering group lost its hub",
+			fmt.Sprintf("Hub router %s has left group %q and no longer exists. Set hub to another router in routers: the "+
+				"group will then be deleted and created again.", hubRef, g))
+	default:
+		// MTN's workflow only deletes a group whose hub has left, so it is created again: routers
+		// always differ then, and Terraform replaces only on a path that changes.
+		resp.RequiresReplace = append(resp.RequiresReplace, path.Root("routers"))
+		resp.Diagnostics.AddAttributeWarning(path.Root("hub"), "Peering group lost its hub",
+			fmt.Sprintf("Hub router %s has left group %q outside Terraform; the group will be deleted and created again. "+
+				"Its routers lose their peering routes until it is.", hubRef, g))
+	}
+}
+
+// hubLeftRefusal reports whether MTN's workflow refused an order because the group's hub has left
+// it. Both wordings start the same: before 2026-12-08 every order was refused ("delete the group
+// and create it again"); since then only add, remove and merge ("order Delete for this group").
+func hubLeftRefusal(why string) bool {
+	return strings.Contains(why, "is hub and spoke but its hub router has left it")
 }
 
 func setStrings(ctx context.Context, s types.Set, diags *diag.Diagnostics) []string {
@@ -418,6 +451,12 @@ func (r *peeringResource) order(ctx context.Context, cfg map[string]any, what st
 			if f := r.client.ExecutionFailure(ctx, item.Execution.ID, nil); f != "" {
 				why = ":\n" + f + "\n"
 			}
+		}
+		if hubLeftRefusal(why) {
+			diags.AddError("Peering group lost its hub", fmt.Sprintf("Order %d was refused: the group's hub router has left it "+
+				"outside Terraform%s MTN Cloud now only deletes such a group. Run terraform apply -replace on this resource to "+
+				"delete the group and create it again.", item.ID, why))
+			return false, strings.Contains(why, "No changes were made.")
 		}
 		diags.AddError("Unable to "+what, fmt.Sprintf("Order %d ended with %q%s", item.ID, executionStatus(item), why))
 		return false, strings.Contains(why, "No changes were made.")
