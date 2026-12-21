@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -120,6 +122,7 @@ func TestMOSCredentials_Environment(t *testing.T) {
 		"no secret":   {"AK", "", "https://x", "MTNCLOUD_MOS_SECRET_KEY isn't"},
 		"not a URL":   {"AK", "SK", "public", "must be the endpoint URL"},
 		"plain http":  {"AK", "SK", "http://x", "must be the endpoint URL"},
+		"no host":     {"AK", "SK", "https://", "must be the endpoint URL"},
 		"all present": {"AK", "SK", "https://x", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -263,5 +266,39 @@ func TestMOSLock_HonoursContext(t *testing.T) {
 		t.Errorf("another bucket waited: %v", err)
 	} else {
 		u()
+	}
+}
+
+// MOS requests are signed with the keys, so MOS gets the same rules as the console (D-050): an
+// endpoint that isn't https is refused, and so is a redirect from https to http on the same host.
+func TestMOSCredentials_HTTPEndpointRefused(t *testing.T) {
+	clearMOSEnv(t)
+	f := cypherFake(t, map[string]string{
+		"secret/MOS-acme_jdoe_access_key": "AK", "secret/MOS-acme_jdoe_secret_key": "SK",
+		"secret/MOS-acme_jdoe_public_endpoint_url": "http://acme.mos.example",
+	})
+	_, err := f.client(t, fastPoll).MOSCredentials(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "is not an https:// URL") {
+		t.Fatalf("err = %v, want the https error", err)
+	}
+}
+
+func TestMOS_DowngradeRedirectRefused(t *testing.T) {
+	var s3 *httptest.Server
+	var hits atomic.Int32
+	s3 = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.Redirect(w, r, strings.Replace(s3.URL, "https://", "http://", 1)+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer s3.Close()
+	t.Setenv("MTNCLOUD_MOS_ACCESS_KEY", "AK")
+	t.Setenv("MTNCLOUD_MOS_SECRET_KEY", "SK")
+	t.Setenv("MTNCLOUD_MOS_ENDPOINT", s3.URL)
+	_, err := newFakeAPI(t).client(t, fastPoll).ListMOSBuckets(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "unsafe redirect refused") {
+		t.Fatalf("err = %v, want the redirect refused", err)
+	}
+	if hits.Load() != 1 {
+		t.Errorf("MOS called %d times, want 1: a refused redirect is not retried", hits.Load())
 	}
 }

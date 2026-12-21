@@ -102,7 +102,7 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		"/api/options/openStack/openstackFloatingIpOptions": "options_cluster_floating_ips.json",
 	}
 	f := &fakeAPI{calls: map[string]int{}}
-	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.calls[r.URL.Path]++
 		sg, net, router, inst, order, clu, lb, mos, cy, app, sched, power := f.sg, f.net, f.router, f.inst, f.order, f.clu, f.lb, f.mos, f.cypher, f.app, f.sched, f.power
@@ -210,6 +210,7 @@ func (f *fakeAPI) providerConfig() string {
 provider "mtncloud" {
   url          = "` + f.srv.URL + `"
   access_token = "test-token"
+  secure       = false
 }
 `
 }

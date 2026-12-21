@@ -62,7 +62,7 @@ func TestLookupFailed(t *testing.T) {
 	})
 	_, apiErr := broken.client(t).Groups(t.Context())
 	_, listErr := broken.client(t).ListInstances(t.Context())
-	gone := httptest.NewServer(http.NotFoundHandler())
+	gone := httptest.NewTLSServer(http.NotFoundHandler())
 	gone.Close()
 	login, err := New(Config{URL: gone.URL, Username: "u", Password: "p", MaxAttempts: 1})
 	if err != nil {

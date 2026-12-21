@@ -45,7 +45,7 @@ examples:
 	TERRAFORM=$(TF) bash scripts/validate-examples.sh
 
 vuln:
-	go run golang.org/x/vuln/cmd/govulncheck@latest $(PKGS)
+	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 $(PKGS)
 
 # Everything CI runs on a pull request, in the same order.
 ci: fmt-check vet lint test build docs-check names examples

@@ -14,7 +14,8 @@ security groups, instances, clusters, catalog services, Cypher secrets, automati
 terraform {
   required_providers {
     mtncloud = {
-      source = "jose-henry/mtncloud"
+      source  = "jose-henry/mtncloud"
+      version = "~> 0.12.2"
     }
   }
 }
@@ -27,7 +28,7 @@ provider "mtncloud" {
 
 Credentials can come from environment variables instead: `MTNCLOUD_API_URL`, `MTNCLOUD_API_TOKEN`,
 or `MTNCLOUD_API_USERNAME` + `MTNCLOUD_API_PASSWORD` + `MTNCLOUD_API_TENANT`. Never commit a
-`terraform.tfvars` that holds a token.
+`terraform.tfvars` that holds a token. The `url` must be `https://`: the provider refuses `http://`.
 
 A working starter is in [`examples/quickstart`](examples/quickstart). Every resource and data source
 is documented in [`docs/`](docs).

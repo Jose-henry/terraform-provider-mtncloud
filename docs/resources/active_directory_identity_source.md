@@ -12,6 +12,12 @@ Provides an MTN Cloud Active Directory identity source resource: lets users of t
 ## Example Usage
 
 ```terraform
+variable "ad_binding_password" {
+  description = "The AD binding account's password"
+  type        = string
+  sensitive   = true
+}
+
 resource "mtncloud_active_directory_identity_source" "addemo" {
   name                    = "addemo"
   description             = "TF example AD identity source"
@@ -19,7 +25,7 @@ resource "mtncloud_active_directory_identity_source" "addemo" {
   domain                  = "contoso.com"
   use_ssl                 = false
   binding_username        = "administrator"
-  binding_password        = "Password123"
+  binding_password        = var.ad_binding_password
   required_group          = "administrators"
   search_member_groups    = true
   default_account_role_id = 7

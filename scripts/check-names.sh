@@ -5,13 +5,15 @@
 #   - LICENSE (the MIT notice must be kept)
 #   - lines marked "mtncloud:allow-upstream-name" (API wire values, with a reason)
 #   - internal engineering notes (CLAUDE.md, dev-docs/, .claude/), which must name upstream tools
+#   - third_party/sdk: the external SDK's own source, vendored with a security patch (D-050); kept
+#     identical to its release so it can be audited by a diff, and never shown to users
 #     (the CLI binary, the Context7 library ID) to be useful; nothing there ships to users
 #   - this script
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 hits="$(git ls-files -z --cached --others --exclude-standard \
-  | grep -zvE '^(go\.mod|go\.sum|LICENSE|CLAUDE\.md|scripts/check-names\.sh)$|^(dev-docs|\.claude)/' \
+  | grep -zvE '^(go\.mod|go\.sum|LICENSE|CLAUDE\.md|scripts/check-names\.sh)$|^(dev-docs|\.claude|third_party/sdk)/' \
   | xargs -0 grep -nIiE 'morpheus|morhpeus|morpehus|morpheous|moprheus|mopheus|morphues|morphus|\bhpe\b' 2>/dev/null \
   | grep -v 'github.com/gomorpheus/morpheus-go-sdk' \
   | grep -v 'mtncloud:allow-upstream-name' || true)"
@@ -27,7 +29,7 @@ fi
 cloud="$(git ls-files -z --cached --others --exclude-standard -- docs templates examples README.md CHANGELOG.md \
   | xargs -0 grep -nIi 'openstack' 2>/dev/null || true)"
 cloud+="$(git ls-files -z --cached --others --exclude-standard -- '*.go' \
-  | grep -zv '_test\.go$' \
+  | grep -zvE '_test\.go$|^third_party/sdk/' \
   | xargs -0 grep -nIE '"[^"]*[Oo]pen[Ss]tack[^"]*"' 2>/dev/null \
   | grep -vE '"/api/|c\.options\(|ProvisionTypeCode ==|mtncloud:allow-cloud-name' || true)"
 if [ -n "$cloud" ]; then

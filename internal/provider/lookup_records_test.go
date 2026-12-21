@@ -31,7 +31,7 @@ var recordFixtures = map[string]string{
 func newRecordsAPI(t *testing.T) string {
 	t.Helper()
 	clearDefaults(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-token" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -64,6 +64,7 @@ func TestRecordLookups(t *testing.T) {
 provider "mtncloud" {
   url          = "` + newRecordsAPI(t) + `"
   access_token = "test-token"
+  secure       = false
 }
 `
 	// type name of the list (and its list attribute) -> a text field checked on the first item.

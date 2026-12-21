@@ -21,7 +21,7 @@ import (
 func TestCypher_DataSource(t *testing.T) {
 	var mu sync.Mutex
 	var reads []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-token" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -55,6 +55,7 @@ func TestCypher_DataSource(t *testing.T) {
 provider "mtncloud" {
   url          = "` + srv.URL + `"
   access_token = "test-token"
+  secure       = false
 }
 `
 	one := func(key string) string { return cfg + "data \"mtncloud_cypher\" \"x\" {\n  key = \"" + key + "\"\n}\n" }

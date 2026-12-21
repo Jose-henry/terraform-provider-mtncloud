@@ -2,6 +2,16 @@
 
 All notable changes to this provider. Format: [Keep a Changelog](https://keepachangelog.com), versions: SemVer.
 
+## 0.12.2 (2026-12-21)
+
+Security release, from MTN Cloud's Terraform go-live security review (2026-12-16). Upgrade from every earlier version.
+
+- **Fixed: credentials are only ever sent over https.** The provider now refuses a `url` that doesn't start with `https://` (earlier versions sent the access token or password unencrypted to an `http://` address), and follows a redirect only to https on the same host: a redirect from https to http, or to another server, is refused before anything is sent, with an error that names both addresses. The same rules now cover MOS (bucket and object storage): an MOS endpoint that isn't `https://` is refused, and so is an unsafe redirect. If you used `http://`, change it to `https://`.
+- **Fixed: creating an app or a blueprint no longer prints the request to the provider's output,** where `TF_LOG` would record it, passwords included.
+- **Fixed: 7 known vulnerabilities in the Go runtime and `golang.org/x/net`,** by building with Go 1.26.12 and `golang.org/x/net` v0.64.0. They were denial-of-service issues reachable only from a hostile server, and one HTTP/2 proxy connection mix-up.
+- **Docs: no credentials written into examples.** Passwords, keys and tokens in the examples and the authentication guide are now variables marked `sensitive`, and the examples pin `version = "~> 0.12.2"`.
+- **Release: the build no longer changes its dependencies** (it verifies them against `go.sum` instead), and the vulnerability check in CI uses a pinned version.
+
 ## 0.12.1 (2026-12-08)
 
 - **Fixed: security groups are created enabled.** MTN Cloud 9.0.1 recorded a group created without the `active` flag as inactive. `mtncloud_security_group` now sends `active`, and if MTN Cloud still answers otherwise it enables the group with a second call; a group MTN Cloud keeps disabled is an error. The group is kept in state (not left behind) and is replaced by the next apply; if that keeps happening, contact MTN Cloud support rather than applying again. `zoneId` and the project are sent as before.

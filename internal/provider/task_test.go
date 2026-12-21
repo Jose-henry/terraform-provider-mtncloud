@@ -40,7 +40,7 @@ func newTaskAPI(t *testing.T) (*taskAPI, string) {
 		"puppet":             `[{"name":"puppet-prod","value":31}]`,
 		"credentials":        `[{"name":"deploy-hook","value":41}]`,
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-token" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -114,6 +114,7 @@ func newTaskAPI(t *testing.T) (*taskAPI, string) {
 provider "mtncloud" {
   url          = "` + srv.URL + `"
   access_token = "test-token"
+  secure       = false
 }
 `
 }
