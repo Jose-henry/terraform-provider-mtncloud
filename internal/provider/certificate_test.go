@@ -35,7 +35,7 @@ func newCertAPI(t *testing.T) (*certStore, string) {
 		// A certificate request made in the console: readable, never managed here.
 		9890: {"id": 9890, "name": "csr", "type": map[string]any{"id": 2, "code": "internalCsr"}},
 	}}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-token" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -100,6 +100,7 @@ func newCertAPI(t *testing.T) (*certStore, string) {
 provider "mtncloud" {
   url          = "` + srv.URL + `"
   access_token = "test-token"
+  secure       = false
 }
 `
 }

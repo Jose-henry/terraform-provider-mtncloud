@@ -14,38 +14,62 @@ Provides an MTN Cloud credential resource: a stored user name and password, key 
 Creating an access key and secret key credential:
 
 ```terraform
+variable "access_key" {
+  description = "The access key"
+  type        = string
+  sensitive   = true
+}
+
+variable "secret_key" {
+  description = "The secret key"
+  type        = string
+  sensitive   = true
+}
+
 resource "mtncloud_credential" "tf_example_credential_access_key_secret" {
   name        = "tf_example_credential_access_key_secret"
   description = "terraform credential example for access key and secret key"
   enabled     = true
   type        = "access-key-secret"
-  access_key  = "FIEFMIQNQ"
-  secret_key  = "MFMWEIIEIFENF"
+  access_key  = var.access_key
+  secret_key  = var.secret_key
 }
 ```
 
 Creating an api key credential:
 
 ```terraform
+variable "api_key" {
+  description = "The API key"
+  type        = string
+  sensitive   = true
+}
+
 resource "mtncloud_credential" "tf_example_credential_api_key" {
   name        = "tf_example_credential_api_key"
   description = "terraform credential example for api key"
   enabled     = true
   type        = "api-key"
-  api_key     = "FIEFMIQNQ"
+  api_key     = var.api_key
 }
 ```
 
 Creating a client id and client secret credential:
 
 ```terraform
+variable "client_secret" {
+  description = "The client secret"
+  type        = string
+  sensitive   = true
+}
+
 resource "mtncloud_credential" "tf_example_credential_client_id_secret" {
   name          = "tf_example_credential_client_id_secret"
   description   = "terraform credential example for client id secret"
   enabled       = true
   type          = "client-id-secret"
   client_id     = "FIEFMIQNQ"
-  client_secret = "MMEWMIFINWEINFINE"
+  client_secret = var.client_secret
 }
 ```
 
@@ -79,13 +103,19 @@ resource "mtncloud_credential" "tf_example_credential_tenant_username_keypair" {
 Creating a username and api key credential:
 
 ```terraform
+variable "api_key" {
+  description = "The API key"
+  type        = string
+  sensitive   = true
+}
+
 resource "mtncloud_credential" "tf_example_credential_username_api_key" {
   name        = "tf_example_credential_username_api_key"
   description = "terraform credential example for username api key"
   enabled     = true
   type        = "username-api-key"
   username    = "admin"
-  api_key     = "MFIEIWEIFINEF"
+  api_key     = var.api_key
 }
 ```
 
@@ -105,26 +135,38 @@ resource "mtncloud_credential" "tf_example_credential_username_keypair" {
 Creating a username and password credential:
 
 ```terraform
+variable "credential_password" {
+  description = "The password"
+  type        = string
+  sensitive   = true
+}
+
 resource "mtncloud_credential" "tf_example_credential_username_password" {
   name        = "tf_example"
   description = "terraform example"
   enabled     = true
   type        = "username-password"
   username    = "admin"
-  password    = "password12333"
+  password    = var.credential_password
 }
 ```
 
 Creating a username, password, and keypair credential:
 
 ```terraform
+variable "credential_password" {
+  description = "The password"
+  type        = string
+  sensitive   = true
+}
+
 resource "mtncloud_credential" "tf_example_credential_username_password_keypair" {
   name        = "tf_example_credential_username_password_keypair"
   description = "terraform credential example for username password key pair"
   enabled     = true
   type        = "username-password-keypair"
   username    = "admin"
-  password    = "password123"
+  password    = var.credential_password
   key_pair_id = 22
 }
 ```

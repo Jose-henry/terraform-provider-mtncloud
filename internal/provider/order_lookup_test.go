@@ -237,7 +237,7 @@ func TestOrder_PlanLookupFailureDoesNotBlameThePlan(t *testing.T) {
 
 // The console can't be reached: no heading blames the group or the project.
 func TestLookupFailure_DoesNotBlameTheValue(t *testing.T) {
-	down := httptest.NewServer(http.NotFoundHandler())
+	down := httptest.NewTLSServer(http.NotFoundHandler())
 	url := down.URL
 	down.Close()
 	provider := `

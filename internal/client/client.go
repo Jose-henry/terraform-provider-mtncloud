@@ -115,6 +115,9 @@ func New(cfg Config) (*Client, error) {
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return nil, fmt.Errorf("invalid MTN Cloud URL %q: use the full console address, for example https://console.cloud.mtn.ng", cfg.URL)
 	}
+	if err := RequireHTTPS(u); err != nil {
+		return nil, err
+	}
 	if cfg.Token == "" && cfg.TokenFile == "" && (cfg.Username == "" || cfg.Password == "") {
 		return nil, errors.New("no MTN Cloud credentials: set access_token (MTNCLOUD_API_TOKEN), access_token_file (MTNCLOUD_API_TOKEN_FILE), or username and password (MTNCLOUD_API_USERNAME, MTNCLOUD_API_PASSWORD)")
 	}
@@ -142,6 +145,9 @@ func New(cfg Config) (*Client, error) {
 		}
 		hc = &http.Client{Timeout: 60 * time.Second, Transport: tr}
 	}
+	guarded := *hc // a copy: never change a client the caller passed in
+	guarded.CheckRedirect = SafeRedirect
+	hc = &guarded
 	log := cfg.Logger
 	if log == nil {
 		log = func(context.Context, string, map[string]any) {}

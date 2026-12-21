@@ -16,48 +16,57 @@ explained below:
 
 ## Static Credentials
 
-!> **Warning:** Hard-coded credentials are not recommended in any Terraform
-configuration and risks secret leakage should this file ever be committed to a
-public version control system.
+!> **Warning:** Never write a password or token into a `.tf` file: it ends up in version control.
+Pass it in a variable marked `sensitive`, set from a file kept out of version control
+(`*.auto.tfvars`, ignored by git) or from `TF_VAR_<name>` environment variables.
+
+The `url` must start with `https://`. The provider refuses `http://`, and refuses any redirect
+that leaves https or goes to another server, so your credentials are never sent unencrypted.
 
 ### Username and Password
 
-Static credentials using a username and password can be provided by adding a `username` and `password`
-in-line in the MTN Cloud provider block:
-
 ```terraform
+variable "mtncloud_password" {
+  type      = string
+  sensitive = true
+}
+
 provider "mtncloud" {
-  url      = "https://mtncloud_appliance_url"
+  url      = "https://console.cloud.mtn.ng"
   username = "admin"
-  password = "password"
+  password = var.mtncloud_password
 }
 ```
 
 ### Subtenant Username and Password
 
-Static credentials for authenticating to a subtenant using a username and password can be provided by adding a `username` and `password` along
-with `tenant_subdomain` in-line in the MTN Cloud provider block:
+Add `tenant_subdomain` to log in to a subtenant:
 
 ```terraform
+variable "mtncloud_password" {
+  type      = string
+  sensitive = true
+}
+
 provider "mtncloud" {
-  url              = "https://mtncloud_appliance_url"
+  url              = "https://console.cloud.mtn.ng"
   tenant_subdomain = "subtenant1"
   username         = "admin"
-  password         = "password"
+  password         = var.mtncloud_password
 }
 ```
 
 ### Access Token
 
-Static credentials using an access token can be provided by adding an `access_token` 
-in-line in the MTN Cloud provider block:
-
-Usage:
-
 ```terraform
+variable "mtncloud_access_token" {
+  type      = string
+  sensitive = true
+}
+
 provider "mtncloud" {
-  url          = "https://mtncloud_appliance_url"
-  access_token = "d3a4c6fa-fb54-44af"
+  url          = "https://console.cloud.mtn.ng"
+  access_token = var.mtncloud_access_token
 }
 ```
 
@@ -74,9 +83,9 @@ provider "mtncloud" {}
 Usage:
 
 ```terraform
-$ export MTNCLOUD_API_URL="https://mtncloud_appliance_url"
+$ export MTNCLOUD_API_URL="https://console.cloud.mtn.ng"
 $ export MTNCLOUD_API_USERNAME="admin"
-$ export MTNCLOUD_API_PASSWORD="password"
+$ export MTNCLOUD_API_PASSWORD="<your password>"
 $ terraform plan
 ```
 
@@ -91,10 +100,10 @@ provider "mtncloud" {}
 Usage:
 
 ```terraform
-$ export MTNCLOUD_API_URL="https://mtncloud_appliance_url"
+$ export MTNCLOUD_API_URL="https://console.cloud.mtn.ng"
 $ export MTNCLOUD_API_TENANT="subtenant1"
 $ export MTNCLOUD_API_USERNAME="admin"
-$ export MTNCLOUD_API_PASSWORD="password"
+$ export MTNCLOUD_API_PASSWORD="<your password>"
 $ terraform plan
 ```
 
@@ -109,7 +118,7 @@ provider "mtncloud" {}
 Usage:
 
 ```terraform
-$ export MTNCLOUD_API_URL="https://mtncloud_appliance_url"
-$ export MTNCLOUD_API_TOKEN="d3a4c6fa-fb54-44af"
+$ export MTNCLOUD_API_URL="https://console.cloud.mtn.ng"
+$ export MTNCLOUD_API_TOKEN="<your access token>"
 $ terraform plan
 ```

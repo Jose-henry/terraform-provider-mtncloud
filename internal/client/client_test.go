@@ -28,7 +28,7 @@ type fakeAPI struct {
 func newFakeAPI(t *testing.T) *fakeAPI {
 	t.Helper()
 	f := &fakeAPI{t: t, routes: map[string]http.HandlerFunc{}}
-	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.calls = append(f.calls, r.Clone(context.Background()))
 		h, ok := f.routes[r.Method+" "+r.URL.Path]
@@ -83,7 +83,7 @@ func (f *fakeAPI) last(path string) *http.Request {
 
 func (f *fakeAPI) client(t *testing.T, mod ...func(*Config)) *Client {
 	t.Helper()
-	cfg := Config{URL: f.srv.URL, Token: "test-token", BackoffBase: time.Millisecond, BackoffMax: 5 * time.Millisecond, RequestsPerSec: 1000, Burst: 1000}
+	cfg := Config{URL: f.srv.URL, Token: "test-token", HTTPClient: f.srv.Client(), BackoffBase: time.Millisecond, BackoffMax: 5 * time.Millisecond, RequestsPerSec: 1000, Burst: 1000}
 	for _, m := range mod {
 		m(&cfg)
 	}

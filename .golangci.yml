@@ -33,3 +33,8 @@ formatters:
     goimports:
       local-prefixes:
         - github.com/mtn/terraform-provider-mtncloud
+  exclusions:
+    paths:
+      # The external SDK's own source, vendored with a security patch (D-050). Kept identical to
+      # its release, unformatted as upstream ships it, so a diff against the tag audits it.
+      - third_party/sdk

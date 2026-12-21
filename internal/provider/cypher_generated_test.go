@@ -31,7 +31,7 @@ func newCypherAPI(t *testing.T) (*cypherStore, string) {
 	t.Helper()
 	clearDefaults(t)
 	s := &cypherStore{keys: map[string]string{}, ttl: map[string]string{}}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-token" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -78,6 +78,7 @@ func newCypherAPI(t *testing.T) (*cypherStore, string) {
 provider "mtncloud" {
   url          = "` + srv.URL + `"
   access_token = "test-token"
+  secure       = false
 }
 `
 }

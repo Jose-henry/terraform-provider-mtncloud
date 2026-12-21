@@ -3,11 +3,14 @@ package legacy
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+
+	"github.com/mtn/terraform-provider-mtncloud/internal/client"
 )
 
 func Provider() *schema.Provider {
@@ -188,6 +191,16 @@ func providerConfigure(ctx context.Context, d *schema.ResourceData) (interface{}
 	// An unknown url (from a resource not created yet) reads as "" during plan: that isn't "not set".
 	if d.Get("url").(string) == "" && urlKnown(d) {
 		return nil, diag.Errorf("the MTN Cloud console URL is not set: set url in the provider block, or MTNCLOUD_API_URL")
+	}
+	if raw := d.Get("url").(string); raw != "" {
+		// Never send credentials unencrypted (security review 2026-12-16, test T3).
+		u, err := url.Parse(raw)
+		if err != nil {
+			return nil, diag.Errorf("invalid MTN Cloud URL %q: use the full console address, for example https://console.cloud.mtn.ng", raw)
+		}
+		if err := client.RequireHTTPS(u); err != nil {
+			return nil, diag.FromErr(err)
+		}
 	}
 	token, err := tokenOrFile(d.Get("access_token").(string), d.Get("access_token_file").(string))
 	if err != nil {
