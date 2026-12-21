@@ -126,7 +126,7 @@ func TestSDK_SameHostHTTPSRedirectFollowed(t *testing.T) {
 func TestSDK_RefusedLoginRedirectHidesTheURL(t *testing.T) {
 	var console *httptest.Server
 	console = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, strings.Replace(console.URL, "https://", "http://", 1)+"/oauth/token", http.StatusTemporaryRedirect)
+		http.Redirect(w, r, strings.Replace(console.URL, "https://", "http://", 1)+r.URL.RequestURI(), http.StatusTemporaryRedirect) // keeps the query, as a proxy would
 	}))
 	defer console.Close()
 

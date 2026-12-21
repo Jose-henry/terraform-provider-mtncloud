@@ -73,7 +73,7 @@ func (c *Client) MOSCredentials(ctx context.Context) (*MOSCredentials, error) {
 			if cr.SecretKey == "" {
 				return nil, errors.New("MTNCLOUD_MOS_ACCESS_KEY is set but MTNCLOUD_MOS_SECRET_KEY isn't: set both, or neither to use the keys in Cypher")
 			}
-			if !strings.HasPrefix(want, "https://") {
+			if !isHTTPSURL(want) {
 				return nil, errors.New("with MTNCLOUD_MOS_ACCESS_KEY set, MTNCLOUD_MOS_ENDPOINT must be the endpoint URL (https://...)")
 			}
 			cr.Endpoint, cr.PublicEndpoint = want, want
@@ -123,7 +123,7 @@ func (c *Client) MOSCredentials(ctx context.Context) (*MOSCredentials, error) {
 		case "private":
 			cr.Endpoint = cr.PrivateEndpoint
 		default:
-			if !strings.HasPrefix(want, "https://") {
+			if !isHTTPSURL(want) {
 				return nil, fmt.Errorf("MTNCLOUD_MOS_ENDPOINT is %q: use public, private or an https:// URL", want)
 			}
 			cr.Endpoint = want
@@ -132,7 +132,7 @@ func (c *Client) MOSCredentials(ctx context.Context) (*MOSCredentials, error) {
 			return nil, fmt.Errorf("the tenant's MOS keys have no %s endpoint in Cypher; set MTNCLOUD_MOS_ENDPOINT to the URL", map[bool]string{true: "private", false: "public"}[want == "private"])
 		}
 		// Every MOS request is signed with the keys: never send one unencrypted (D-050).
-		if u, err := url.Parse(cr.Endpoint); err != nil || u.Host == "" || !strings.EqualFold(u.Scheme, "https") {
+		if !isHTTPSURL(cr.Endpoint) {
 			return nil, fmt.Errorf("the MOS endpoint %s is not an https:// URL: the provider sends every MOS request signed with your keys, so it only uses https. If it comes from Cypher, ask MTN Cloud support to correct it, or set MTNCLOUD_MOS_ENDPOINT to the https:// URL", cr.Endpoint)
 		}
 		return cr, nil
@@ -176,7 +176,7 @@ func (c *Client) mos(ctx context.Context) (*s3.Client, error) {
 			HTTPClient:                 hc,
 			RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
 			ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
-			Retryer:                    retry.AddWithMaxAttempts(retry.NewStandard(), mosAttempts),
+			Retryer:                    retry.AddWithMaxAttempts(retry.NewStandard(noRetryOnUnsafeRedirect), mosAttempts),
 		}), nil
 	})
 }
@@ -283,4 +283,22 @@ func (c *Client) settleN(ctx context.Context, n int, check func(context.Context)
 		}
 	}
 	return nil
+}
+
+// isHTTPSURL reports whether s is an https URL with a host. Every MOS request is signed with the
+// keys, so MOS is only used over https (D-050).
+func isHTTPSURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Host != "" && strings.EqualFold(u.Scheme, "https")
+}
+
+// noRetryOnUnsafeRedirect stops the S3 retryer retrying a redirect SafeRedirect refused: the SDK
+// reports it as a connection error, which it would otherwise retry five times.
+func noRetryOnUnsafeRedirect(o *retry.StandardOptions) {
+	o.Retryables = append([]retry.IsErrorRetryable{retry.IsErrorRetryableFunc(func(err error) aws.Ternary {
+		if errors.Is(err, ErrUnsafeRedirect) {
+			return aws.FalseTernary
+		}
+		return aws.UnknownTernary
+	})}, o.Retryables...)
 }

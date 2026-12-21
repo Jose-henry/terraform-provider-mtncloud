@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -121,6 +122,7 @@ func TestMOSCredentials_Environment(t *testing.T) {
 		"no secret":   {"AK", "", "https://x", "MTNCLOUD_MOS_SECRET_KEY isn't"},
 		"not a URL":   {"AK", "SK", "public", "must be the endpoint URL"},
 		"plain http":  {"AK", "SK", "http://x", "must be the endpoint URL"},
+		"no host":     {"AK", "SK", "https://", "must be the endpoint URL"},
 		"all present": {"AK", "SK", "https://x", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -283,7 +285,9 @@ func TestMOSCredentials_HTTPEndpointRefused(t *testing.T) {
 
 func TestMOS_DowngradeRedirectRefused(t *testing.T) {
 	var s3 *httptest.Server
+	var hits atomic.Int32
 	s3 = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
 		http.Redirect(w, r, strings.Replace(s3.URL, "https://", "http://", 1)+r.URL.Path, http.StatusTemporaryRedirect)
 	}))
 	defer s3.Close()
@@ -293,5 +297,8 @@ func TestMOS_DowngradeRedirectRefused(t *testing.T) {
 	_, err := newFakeAPI(t).client(t, fastPoll).ListMOSBuckets(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "unsafe redirect refused") {
 		t.Fatalf("err = %v, want the redirect refused", err)
+	}
+	if hits.Load() != 1 {
+		t.Errorf("MOS called %d times, want 1: a refused redirect is not retried", hits.Load())
 	}
 }
