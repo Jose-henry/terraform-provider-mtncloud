@@ -65,6 +65,50 @@ func TestRedirect_DowngradeRefused(t *testing.T) {
 	}
 }
 
+// T4a exactly: only the scheme changes, the Host is identical (https://h -> http://h), so only the
+// scheme check can catch it.
+func TestRedirect_SameHostDowngradeRefused(t *testing.T) {
+	f := newFakeAPI(t)
+	f.route("GET", "/api/options/groups", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, strings.Replace(f.srv.URL, "https://", "http://", 1)+"/api/moved", http.StatusFound)
+	})
+	_, err := f.client(t).Groups(t.Context())
+	if !errors.Is(err, ErrUnsafeRedirect) {
+		t.Fatalf("err = %v, want an unsafe redirect error", err)
+	}
+}
+
+func TestSafeRedirect(t *testing.T) {
+	req := func(u string) *http.Request {
+		r, err := http.NewRequest(http.MethodGet, u, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	first := []*http.Request{req("https://console.cloud.mtn.ng/api/groups")}
+	for target, ok := range map[string]bool{
+		"https://console.cloud.mtn.ng/api/other":     true,
+		"HTTPS://CONSOLE.cloud.mtn.ng/api/other":     true,
+		"http://console.cloud.mtn.ng/api/groups":     false, // T4a: same Host, scheme only
+		"https://console.cloud.mtn.ng:8443/api/x":    false, // another port is another server
+		"https://evil.example/api/groups":            false,
+		"https://console.cloud.mtn.ng.evil.example/": false,
+	} {
+		err := SafeRedirect(req(target), first)
+		if (err == nil) != ok {
+			t.Errorf("%s: err = %v, want allowed=%t", target, err, ok)
+		}
+	}
+	many := make([]*http.Request, maxRedirects)
+	for i := range many {
+		many[i] = first[0]
+	}
+	if err := SafeRedirect(req("https://console.cloud.mtn.ng/api/x"), many); err == nil {
+		t.Error("an 11th redirect was followed")
+	}
+}
+
 // Test T4b, made stricter: a redirect to another server is refused, not just stripped of the token.
 func TestRedirect_OtherHostRefused(t *testing.T) {
 	other, otherHits, _ := listener(t, true)

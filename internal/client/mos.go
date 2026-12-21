@@ -131,6 +131,10 @@ func (c *Client) MOSCredentials(ctx context.Context) (*MOSCredentials, error) {
 		if cr.Endpoint == "" {
 			return nil, fmt.Errorf("the tenant's MOS keys have no %s endpoint in Cypher; set MTNCLOUD_MOS_ENDPOINT to the URL", map[bool]string{true: "private", false: "public"}[want == "private"])
 		}
+		// Every MOS request is signed with the keys: never send one unencrypted (D-050).
+		if u, err := url.Parse(cr.Endpoint); err != nil || u.Host == "" || !strings.EqualFold(u.Scheme, "https") {
+			return nil, fmt.Errorf("the MOS endpoint %s is not an https:// URL: the provider sends every MOS request signed with your keys, so it only uses https. If it comes from Cypher, ask MTN Cloud support to correct it, or set MTNCLOUD_MOS_ENDPOINT to the https:// URL", cr.Endpoint)
+		}
 		return cr, nil
 	})
 }
@@ -163,7 +167,7 @@ func (c *Client) mos(ctx context.Context) (*s3.Client, error) {
 		if next == nil {
 			next = http.DefaultTransport
 		}
-		hc := &http.Client{Timeout: 5 * time.Minute, Transport: limitedTransport{c: c, next: next}}
+		hc := &http.Client{Timeout: 5 * time.Minute, Transport: limitedTransport{c: c, next: next}, CheckRedirect: SafeRedirect}
 		return s3.New(s3.Options{
 			Region:                     "us-east-1",
 			BaseEndpoint:               aws.String(cr.Endpoint),

@@ -195,7 +195,7 @@ func providerConfigure(ctx context.Context, d *schema.ResourceData) (interface{}
 	if raw := d.Get("url").(string); raw != "" {
 		// Never send credentials unencrypted (security review 2026-12-16, test T3).
 		u, err := url.Parse(raw)
-		if err != nil {
+		if err != nil || u.Scheme == "" || u.Host == "" {
 			return nil, diag.Errorf("invalid MTN Cloud URL %q: use the full console address, for example https://console.cloud.mtn.ng", raw)
 		}
 		if err := client.RequireHTTPS(u); err != nil {

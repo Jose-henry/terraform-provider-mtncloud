@@ -315,6 +315,8 @@ func (client *Client) Execute(req *Request) (*Response, error) {
 		return nil, fmt.Errorf("invalid request. unknown HTTP method: %v", httpMethod)
 	}
 
+	err = withoutURL(err) // MTN Cloud patch: the URL carries the login query string
+
 	// convert a resty response into our Response object
 
 	//var err error

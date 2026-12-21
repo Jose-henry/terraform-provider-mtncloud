@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -263,5 +264,34 @@ func TestMOSLock_HonoursContext(t *testing.T) {
 		t.Errorf("another bucket waited: %v", err)
 	} else {
 		u()
+	}
+}
+
+// MOS requests are signed with the keys, so MOS gets the same rules as the console (D-050): an
+// endpoint that isn't https is refused, and so is a redirect from https to http on the same host.
+func TestMOSCredentials_HTTPEndpointRefused(t *testing.T) {
+	clearMOSEnv(t)
+	f := cypherFake(t, map[string]string{
+		"secret/MOS-acme_jdoe_access_key": "AK", "secret/MOS-acme_jdoe_secret_key": "SK",
+		"secret/MOS-acme_jdoe_public_endpoint_url": "http://acme.mos.example",
+	})
+	_, err := f.client(t, fastPoll).MOSCredentials(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "is not an https:// URL") {
+		t.Fatalf("err = %v, want the https error", err)
+	}
+}
+
+func TestMOS_DowngradeRedirectRefused(t *testing.T) {
+	var s3 *httptest.Server
+	s3 = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, strings.Replace(s3.URL, "https://", "http://", 1)+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer s3.Close()
+	t.Setenv("MTNCLOUD_MOS_ACCESS_KEY", "AK")
+	t.Setenv("MTNCLOUD_MOS_SECRET_KEY", "SK")
+	t.Setenv("MTNCLOUD_MOS_ENDPOINT", s3.URL)
+	_, err := newFakeAPI(t).client(t, fastPoll).ListMOSBuckets(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "unsafe redirect refused") {
+		t.Fatalf("err = %v, want the redirect refused", err)
 	}
 }

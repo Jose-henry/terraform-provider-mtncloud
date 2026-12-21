@@ -12,9 +12,13 @@ the token in clear text. Go keeps `Authorization` on a same-host redirect whatev
   exception: the review's own T3 test runs on 127.0.0.1. Tests use TLS fakes and `secure = false`.
 - The Framework client follows a redirect only to https on the first request's host
   (`client.SafeRedirect`), and never retries a refused one. Stricter than Go for other hosts too.
+- MOS gets the same rules: its S3 client uses `SafeRedirect`, and an endpoint from Cypher or
+  `MTNCLOUD_MOS_ENDPOINT` must be https (requests are signed with the keys; a captured signature
+  replays within its window).
 - The upstream SDK builds a new resty client per request with no option for a redirect policy, so
   it is vendored at v0.6.0 in `third_party/sdk` (`replace` in go.mod) with its patches listed in
-  `third_party/sdk/mtncloud_patch.go`: the redirect policy, keeping its error, and two
+  `third_party/sdk/mtncloud_patch.go`: the redirect policy, keeping its error, dropping the URL
+  (it carries the login username) from transport errors, and two
   `fmt.Println(req.Body)` calls removed (they printed app and blueprint bodies, passwords included,
   to the plugin's output). Diff against the upstream tag to audit it. It leaves with the last legacy
   resource. Upstream files are kept byte-identical otherwise (not reformatted).

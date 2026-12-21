@@ -22,6 +22,12 @@ func TestProviderConfigure_RefusesHTTPURL(t *testing.T) {
 		t.Fatalf("diags = %v, want the https error", diags)
 	}
 	d = schema.TestResourceDataRaw(t, Provider().Schema, map[string]any{
+		"url": "console.cloud.mtn.ng", "access_token": "t",
+	})
+	if _, diags = providerConfigure(t.Context(), d); !diags.HasError() || !strings.Contains(diags[0].Summary, "invalid MTN Cloud URL") {
+		t.Fatalf("no scheme: diags = %v, want the invalid URL error", diags)
+	}
+	d = schema.TestResourceDataRaw(t, Provider().Schema, map[string]any{
 		"url": "https://console.cloud.mtn.ng", "access_token": "t",
 	})
 	if _, diags = providerConfigure(t.Context(), d); diags.HasError() {
@@ -54,6 +60,44 @@ func TestSDK_DowngradeRedirectRefused(t *testing.T) {
 	}
 }
 
+// T4a exactly, for the SDK: only the scheme changes and the Host is identical, so only the scheme
+// check catches it. Unguarded, the request goes out as plain http to the TLS port, token included.
+func TestSDK_SameHostDowngradeRefused(t *testing.T) {
+	var console *httptest.Server
+	console = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, strings.Replace(console.URL, "https://", "http://", 1)+"/api/moved", http.StatusFound)
+	}))
+	defer console.Close()
+
+	c := sdk.NewClient(console.URL, sdk.Insecure())
+	c.SetAccessToken("test-token", "", 3600, "write")
+	_, err := c.Execute(&sdk.Request{Method: "GET", Path: "/api/whoami"})
+	if err == nil || !strings.Contains(err.Error(), "unsafe redirect refused") {
+		t.Fatalf("err = %v, want the redirect refused", err)
+	}
+}
+
+// Test T4b, made stricter, for the SDK: a redirect to another server is refused, not followed.
+func TestSDK_OtherHostRedirectRefused(t *testing.T) {
+	var otherHits atomic.Int32
+	other := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		otherHits.Add(1)
+		_, _ = w.Write([]byte(`{"success":true}`))
+	}))
+	defer other.Close()
+	console := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, strings.Replace(other.URL, "127.0.0.1", "localhost", 1)+r.URL.Path, http.StatusFound)
+	}))
+	defer console.Close()
+
+	c := sdk.NewClient(console.URL, sdk.Insecure())
+	c.SetAccessToken("test-token", "", 3600, "write")
+	_, err := c.Execute(&sdk.Request{Method: "GET", Path: "/api/whoami"})
+	if err == nil || !strings.Contains(err.Error(), "unsafe redirect refused") || otherHits.Load() != 0 {
+		t.Fatalf("err = %v, other server called %d times; want refused and not called", err, otherHits.Load())
+	}
+}
+
 // A redirect to https on the same host is still followed by the SDK.
 func TestSDK_SameHostHTTPSRedirectFollowed(t *testing.T) {
 	var auth atomic.Value
@@ -74,5 +118,25 @@ func TestSDK_SameHostHTTPSRedirectFollowed(t *testing.T) {
 	}
 	if auth.Load() != "Bearer test-token" {
 		t.Errorf("token after the redirect = %v", auth.Load())
+	}
+}
+
+// A refused redirect at login doesn't put the login URL, whose query string carries the username,
+// into the error.
+func TestSDK_RefusedLoginRedirectHidesTheURL(t *testing.T) {
+	var console *httptest.Server
+	console = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, strings.Replace(console.URL, "https://", "http://", 1)+"/oauth/token", http.StatusTemporaryRedirect)
+	}))
+	defer console.Close()
+
+	c := sdk.NewClient(console.URL, sdk.Insecure())
+	c.SetUsernameAndPassword(`acme\\someuser`, "not-a-real-password")
+	_, err := c.Execute(&sdk.Request{Method: "GET", Path: "/api/whoami"})
+	if err == nil || !strings.Contains(err.Error(), "unsafe redirect refused") {
+		t.Fatalf("err = %v, want the redirect refused", err)
+	}
+	if strings.Contains(err.Error(), "someuser") || strings.Contains(err.Error(), "oauth") {
+		t.Errorf("the login URL is in the error: %v", err)
 	}
 }
